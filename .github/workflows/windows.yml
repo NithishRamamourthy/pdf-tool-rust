@@ -71,8 +71,9 @@ jobs:
           $ff = 'src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe'
           if (-not (Test-Path $ff)) { throw "$ff is missing." }
           if (-not (Test-Path 'src-tauri/licenses/FFMPEG-LICENSE.txt')) { throw 'The ffmpeg licence is missing.' }
-          & $ff -hide_banner -version | Select-Object -First 1
+          $about = & $ff -hide_banner -version   # kept whole: cutting the pipe short would stop ffmpeg and count as a failure
           if ($LASTEXITCODE -ne 0) { throw 'ffmpeg does not start.' }
+          $about[0]
           node src-tauri/tools/third-party.mjs
           if ($LASTEXITCODE -ne 0) { throw 'A licence needs a look.' }
 

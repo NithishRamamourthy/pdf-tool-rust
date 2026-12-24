@@ -1,0 +1,21 @@
+// Writes docs/TOOLS.md: every tool and where its work happens. Run: node scripts/tools-doc.mjs
+// "Rust" means the file work (reading, changing or writing the file) runs in Rust, or in ffmpeg started by Rust. "Rust and screen": the page does part of it.
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+globalThis.Element = globalThis.DocumentFragment = class { }; globalThis.document = { createElement: () => ({}) }; globalThis.window = globalThis; globalThis.FinalizationRegistry ??= class { register() { } };
+const { TOOLS, CATS } = await import(path.join(root, 'ui/assets/js/registry.js'));
+const RUST = 'pdfpages pdfstamp pdfsec imgbatch imgfilter photo cropper redact compose gif bgremove sprite sigextract scan video audio hash crypt http-client pos gst'.split(' ');
+const rust = new Set(`merge-pdf split-pdf pdf-metadata remove-pdf-metadata pdf-size-analyzer pdf-structure-inspector pdf-page-counter pdf-page-size pdf-version-checker pdf-font-inspector pdf-attachment-extractor pdf-color-space-inspector fingerprint-pdf pdf-editor sign-pdf annotate-pdf edit-pdf-text pdf-studio reorder-pdf-pages organize-pages flatten-pdf remove-pdf-watermark
+ pdf-to-images pdf-to-jpg pdf-to-png pdf-to-webp extract-pdf-images pdf-screenshot redact-pdf images-to-pdf png-to-pdf txt-to-pdf markdown-to-pdf word-to-pdf csv-to-pdf create-pdf ebook-to-pdf html-to-pdf tiff-to-pdf
+ image-dimensions image-compare image-to-ico app-icon-generator color-blindness-check-image image-color-blindness-simulator zip-extractor zip-creator archive-browser file-hash key-pair-generator ssh-key-generator rsa-key-generator hash-generator`.split(/\s+/));
+const part = new Set(`delete-pdf-pages compress-pdf repair-pdf pdf-to-html privacy-scanner redaction-checker pdf-viewer excel-to-pdf pptx-to-pdf pdf-to-word pdf-to-pptx pdf-to-excel pdf-to-csv pdf-to-epub pdf-to-zip pdf-to-tiff invert-pdf summarize-pdf collab-whiteboard video-thumbnails
+ frequency-sweep binaural-beats dtmf-tone-generator tone-generator white-pink-brown-noise screen-recorder webcam-recorder voice-recorder file-inspector file-compare batch-rename duplicate-file-finder font-preview browser-info jwt-decoder jwt-generator
+ csv-studio csv-sort-filter csv-cleaner duplicate-row-finder missing-value-analyzer csv-column-splitter csv-column-merger webcam-photo image-to-ascii-art image-metadata exif-viewer svg-to-png code-to-image image-color-extractor image-palette-from-image social-image-maker social-image-resizer profile-picture-maker palette-generator`.split(/\s+/));
+const PART = 'mockup memetext favicon bgart qr barcode'.split(' '); const SCREEN = new Set(['image-qr-code-scanner', 'extract-text', 'pdf-word-counter', 'compare-pdfs', 'pdf-presentation-mode', 'chat-with-pdf', 'pdf-to-audio']);
+const isSocialImage = t => t.mod === 'social' && t.accepts === undefined && t.cfg && /ig-|x-|li-|yt-|og|preset|image/.test(JSON.stringify(t.cfg)) && !/count|format|thread|caption/.test(t.id);
+const where = t => SCREEN.has(t.id) ? 'Screen' : part.has(t.id) ? 'Rust and screen' : rust.has(t.id) || RUST.includes(t.mod) ? 'Rust' : PART.includes(t.mod) || isSocialImage(t) ? 'Rust and screen' : 'Screen';
+const ids = new Set(TOOLS.map(t => t.id)); for (const s of [rust, part, SCREEN]) for (const i of s) if (!ids.has(i)) console.warn('not a tool id: ' + i);
+const n = { Rust: 0, 'Rust and screen': 0, Screen: 0 }; for (const t of TOOLS) n[where(t)]++;
+let md = `# Every tool, and where its work happens\n\n${TOOLS.length} tools: ${n.Rust} do their file work in Rust, ${n['Rust and screen']} share it between Rust and the screen, and ${n.Screen} run in the screen (text, code, calculators, viewing and other work without a file to change).\n\nAudio and video tools count as Rust: Rust runs ffmpeg for them.\n`;
+for (const c of CATS) { const l = TOOLS.filter(t => t.cat === c.id); md += `\n## ${c.name} (${l.length})\n\n| Tool | Work happens in |\n| --- | --- |\n` + l.map(t => `| ${t.name}${t.net ? ' (needs a network)' : ''} | ${where(t)} |`).join('\n') + '\n'; }
+fs.writeFileSync(path.join(root, 'docs/TOOLS.md'), md); console.log(TOOLS.length, n);

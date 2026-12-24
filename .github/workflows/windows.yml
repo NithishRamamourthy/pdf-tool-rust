@@ -162,8 +162,13 @@ jobs:
         id: start
         if: inputs.tests != 'none'
         env:
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required
+          BROWSER_ARGS: --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required
         run: |
+          # The runner's programs run as administrator, where WebView2 (since version 150) only takes extra arguments from this machine-wide policy
+          # and ignores the usual environment variable. This is set on the throwaway test machine only.
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'offgrid.exe' -Value $env:BROWSER_ARGS -PropertyType String -Force | Out-Null
           $exe = Join-Path $env:LOCALAPPDATA 'Offgrid\offgrid.exe'
           $app = Start-Process -FilePath $exe -PassThru
           $page = $null

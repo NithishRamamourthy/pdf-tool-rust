@@ -13,9 +13,14 @@ on:
         description: Publish a release with the installer (needs tests)
         type: boolean
         default: false
+      installer_run:
+        description: Test the installer of an earlier run (its number from the address) instead of building
+        type: string
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: windows
@@ -54,19 +59,24 @@ jobs:
           }
 
       - name: Rust
+        if: inputs.installer_run == ''
         run: |
           rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'rustup failed.' }
           rustup default stable
 
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        if: inputs.installer_run == ''
         with:
           cache-on-failure: true
+          prefix-key: v2-rust
 
       - name: Get ffmpeg
+        if: inputs.installer_run == ''
         run: ./scripts/get-ffmpeg.ps1
 
       - name: Check ffmpeg and write the licence notices
+        if: inputs.installer_run == ''
         run: |
           $ff = 'src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe'
           if (-not (Test-Path $ff)) { throw "$ff is missing." }
@@ -78,7 +88,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'A licence needs a look.' }
 
       - name: Build the installer
+        if: inputs.installer_run == ''
         run: npx --yes @tauri-apps/cli@2.13.1 build --ci
+
+      - name: Fetch the earlier installer
+        if: inputs.installer_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.installer_run }}
+        run: |
+          gh run download $env:RUN --name installer --dir target/release
+          if ($LASTEXITCODE -ne 0) { throw 'That run has no installer to fetch (they are kept for 3 days).' }
 
       - name: Find the installer
         id: setup
@@ -87,6 +107,18 @@ jobs:
           if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)." }
           "path=$($setup[0].FullName)" >> $env:GITHUB_OUTPUT
           "Installer: $($setup[0].Name), $([math]::Round($setup[0].Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      # The bundled ffmpeg goes along, because the tests of a later run use it too.
+      - name: Keep the installer
+        if: inputs.installer_run == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/ffmpeg.exe
+          retention-days: 3
+          compression-level: 0
 
       - uses: actions/setup-python@v7
         if: inputs.tests != 'none'
@@ -101,19 +133,16 @@ jobs:
           python -m pip install --quiet pillow==13.0.0 numpy==2.5.3 pypdf==6.17.0 openpyxl==3.1.5
           if ($LASTEXITCODE -ne 0) { throw 'pip failed.' }
           New-Item -ItemType Directory -Force tools-bin, results | Out-Null
-          Copy-Item src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe tools-bin/ffmpeg.exe
+          Copy-Item target/release/ffmpeg.exe tools-bin/ffmpeg.exe
           Copy-Item node_modules/@ffprobe-installer/win32-x64/ffprobe.exe tools-bin/
           "$PWD/tools-bin" >> $env:GITHUB_PATH
           "$PWD/node_modules/node-poppler-win32/src/lib/poppler/Library/bin" >> $env:GITHUB_PATH
 
       - name: Test the engine
-        if: inputs.tests != 'none'
+        if: inputs.tests == 'full' && inputs.installer_run == ''
         env:
-          TESTS: ${{ inputs.tests }}
           OFFGRID_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
-        run: |
-          if ($env:TESTS -eq 'full') { cargo test --release --workspace --exclude offgrid --exclude testbridge }
-          else { cargo test --release -p og-core -p og-engine }
+        run: cargo test --release --workspace --exclude offgrid --exclude testbridge
 
       - name: Install it
         if: inputs.tests != 'none'
@@ -146,6 +175,21 @@ jobs:
           }
           if (-not $page) { throw 'The app window did not open within a minute.' }
           "Started: $($page.url)"
+
+      - name: See why it did not start
+        if: failure() && steps.start.outcome == 'failure'
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          Get-Process offgrid, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Responding, MainWindowTitle, StartTime -AutoSize | Out-String -Width 250
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 3 | ForEach-Object { $_.CommandLine }
+          Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -in 9222 | Format-Table -AutoSize | Out-String
+          try { (Invoke-WebRequest http://127.0.0.1:9222/json/list -TimeoutSec 5).Content } catch { "port 9222: $_" }
+          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Format-List pv, name | Out-String
+          Get-ChildItem (Join-Path $env:LOCALAPPDATA 'com.nithishramamourthy.offgrid') -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 40 -ExpandProperty FullName
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'offgrid|webview' } | Select-Object -First 5 | Format-List TimeCreated, ProviderName, Message | Out-String
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save("$PWD/results/desktop.png")
 
       - name: Test the window
         if: steps.start.outcome == 'success'

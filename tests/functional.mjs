@@ -7,9 +7,10 @@
 //   SHARD=0/4                                    run a quarter of the list (run the others at the same time)
 //   BASE=http://127.0.0.1:8791/                  another bridge
 //   CDP=http://127.0.0.1:9222                    drive the real app (Windows: started with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222)
+//   APP=C:\\...\\offgrid.exe                       with CDP: the program to restart when its window stops answering
 //   REPORT=out.json                              write results to a file
 // Browser for the bridge: set CHROME to a Chrome, Edge or Chromium executable. Needs playwright-core, and python3 with Pillow and pypdf, ffprobe and pdftoppm for some checks.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import fs from 'fs';
 import os from 'os';
@@ -38,6 +39,14 @@ let FX;
 let browser, context, page, side; const pageErrors = [];
 if (CDP) { await attach(); base = new URL('/', page.url()).href; }
 else browser = await chromium.launch({ executablePath: process.env.CHROME || '/tmp/chromium', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing', '--allow-http-screen-capture'] });
+const within = (ms, what, p) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${what} took over ${ms / 1000} seconds`)), ms); })]).finally(() => clearTimeout(t)); };
+/** The window stopped answering (a system prompt, say): start the app again, so the remaining tests still run. */
+async function restartApp() {
+  if (!process.env.APP) throw new Error('The app window stopped answering.'); console.log('      (starting the app again)');
+  browser.close().catch(() => { }); try { execFileSync('taskkill', ['/F', '/T', '/IM', path.basename(process.env.APP)], { stdio: 'ignore' }); } catch { }
+  await new Promise(r => setTimeout(r, 2500)); spawn(process.env.APP, [], { detached: true, stdio: 'ignore' }).unref();
+  for (let i = 0; ; i++) { await new Promise(r => setTimeout(r, 1500)); try { await within(10000, 'Connecting', attach()); await page.waitForSelector('.card', { timeout: 10000 }); return; } catch (e) { if (i > 20) throw new Error('The app did not come back: ' + e.message); } }
+}
 async function attach() { browser = await chromium.connectOverCDP(CDP); context = browser.contexts()[0]; page = context.pages()[0]; if (!page) throw new Error('The app has no window.'); hook(page); }
 function hook(page) {
   page.on('pageerror', e => pageErrors.push(String(e.message || e)));
@@ -47,7 +56,7 @@ function hook(page) {
 // Each test gets a fresh browser session (in the real app: the same window with its storage cleared).
 async function freshPage() {
   // A new connection drops what the last test set up on the page (fake clocks, start-up scripts); its storage goes too.
-  if (CDP) { await browser.close().catch(() => { }); await attach(); await page.evaluate(async () => { localStorage.clear(); sessionStorage.clear(); for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }).catch(() => { }); return; }
+  if (CDP) { await browser.close().catch(() => { }); await attach(); await page.evaluate(async () => { localStorage.clear(); sessionStorage.clear(); for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }); return; }
   if (context) await context.close().catch(() => { });
   context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] }); page = await context.newPage(); hook(page);
 }
@@ -202,8 +211,8 @@ for (const { id, suite, fn: test } of list) {
   const run = async () => {
     pageErrors.length = 0; let status = 'PASS', detail = '';
     try {
-      await freshPage();
-      await page.goto(base + '#/t/' + id); await page.reload();
+      const open = async () => { await freshPage(); await page.goto(base + '#/t/' + id); await page.reload(); };
+      if (CDP) try { await within(25000, 'Opening the page', open()); } catch (e) { console.log('      ' + norm(e.message).slice(0, 200)); await restartApp(); await within(40000, 'Opening the page', open()); } else await open();
       await page.waitForSelector('.tool-body');
       await page.waitForFunction(() => !document.querySelector('.tool-body .spin') || document.querySelector('.tool-body .err'), null, { timeout: 20000 }).catch(() => { });
       await page.waitForTimeout(350);
@@ -213,13 +222,14 @@ for (const { id, suite, fn: test } of list) {
       const real = pageErrors.filter(e => !(test.allowErrors || []).some(r => r.test(e)));
       if (real.length) { status = 'FAIL'; detail = 'page error: ' + real.slice(0, 2).join(' | '); }
     } catch (e) { status = 'FAIL'; detail = (e instanceof Fail ? '' : 'error: ') + norm(e.message).slice(0, process.env.LONG ? 3000 : 400); if (pageErrors.length) detail += '  [page: ' + pageErrors.slice(0, 2).join(' | ').slice(0, 300) + ']'; }
-    if (SHOW && status === 'PASS' && !detail) detail = norm(await page.locator('.tool-body').innerText().catch(() => '')).slice(0, 600);
+    if (SHOW && status === 'PASS' && !detail) detail = norm(await page.locator('.tool-body').innerText({ timeout: 5000 }).catch(() => '')).slice(0, 600);
     return { status, detail };
   };
   const t0 = Date.now(); const r = await run();
   r.status === 'PASS' ? pass++ : fail++;
   results.push({ id, suite, ...r, ms: Date.now() - t0 });
-  console.log(`${r.status} ${suite}/${id}${r.detail ? '  ' + r.detail : ''}`);
+  console.log(`${r.status} ${suite}/${id}  ${((Date.now() - t0) / 1000).toFixed(1)}s${r.detail ? '  ' + r.detail : ''}`);
+  if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(results, null, 1));
 }
 const bare = ids.filter(id => !covered.has(id) && (!filter || filter.test(id)));
 if (SI === 0 && bare.length) { const al = new Map(await page.evaluate(async () => (await import('./assets/js/registry.js')).TOOLS.map(t => [t.id, t.alias || []]))); const none = bare.filter(id => !al.get(id).some(a => covered.has(a))); if (none.length) console.log('No test for: ' + none.join(', ')); }

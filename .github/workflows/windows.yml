@@ -162,7 +162,7 @@ jobs:
         id: start
         if: inputs.tests != 'none'
         env:
-          BROWSER_ARGS: --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required
+          BROWSER_ARGS: --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required --auto-select-desktop-capture-source="Entire screen" --disable-features=WebRtcHideLocalIpsWithMdns,msWebOOUI,msPdfOOUI,msSmartScreenProtection
         run: |
           # The runner's programs run as administrator, where WebView2 (since version 150) only takes extra arguments from this machine-wide policy
           # and ignores the usual environment variable. This is set on the throwaway test machine only.
@@ -210,13 +210,13 @@ jobs:
         run: |
           # sha256sum and bash, which a few tests use, come with Git.
           $env:Path = "C:\Program Files\Git\usr\bin;$env:Path"
-          if ($env:TESTS -eq 'full') { $least = 500; node tests/functional.mjs *> results/tools.log }
+          $env:APP = Join-Path $env:LOCALAPPDATA 'Offgrid\offgrid.exe'
+          if ($env:TESTS -eq 'full') { $least = 500; node tests/functional.mjs 2>&1 | Tee-Object results/tools.log }
           else {
             $least = 40
             $pattern = (Get-Content tests/e2e/smoke.txt -Raw).Trim()
-            node tests/functional.mjs $pattern *> results/tools.log
+            node tests/functional.mjs $pattern 2>&1 | Tee-Object results/tools.log
           }
-          Get-Content results/tools.log -Tail 60
           # The exit code above is ignored on purpose: this reads the results, and fails if they are missing, too few, or bad.
           node tests/e2e/windows.mjs verdict results/tools.json $least
 

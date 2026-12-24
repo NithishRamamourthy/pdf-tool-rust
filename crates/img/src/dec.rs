@@ -7,7 +7,7 @@ use std::io::Cursor;
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
 /// Bigger pictures than this are refused, so the computer never runs out of memory.
-pub const MAX_PIXELS: u64 = 300_000_000;
+pub const MAX_PIXELS: u64 = 200_000_000;
 pub fn check_size(w: f64, h: f64) -> Result<()> {
     if !w.is_finite() || !h.is_finite() { bail!("Type a size first."); }
     if w * h > MAX_PIXELS as f64 { bail!("That picture would be {:.0} × {:.0} px, which is {:.0} megapixels. The limit is {} megapixels, so choose a smaller size.", w, h, w * h / 1e6, MAX_PIXELS / 1_000_000); }

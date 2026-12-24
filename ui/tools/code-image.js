@@ -1,5 +1,6 @@
 // Code snippet to a styled PNG image.
-import { h, field, textarea, select, color, range, btn, lib, check, toBlob, download, debounce, input } from '../assets/js/ui.js';
+import { h, field, textarea, select, color, range, btn, lib, check, download, debounce, input } from '../assets/js/ui.js';
+import { encode } from '../assets/js/imgio.js';
 
 const THEMES = { 'Night': ['#0d1117', '#c9d1d9', 'dark'], 'Ink': ['#1e1e2e', '#cdd6f4', 'dark'], 'Paper': ['#fdfbf6', '#24292f', 'light'], 'Mint': ['#0f1f1a', '#d8efe4', 'dark'] };
 const BGS = { 'Amber dusk': 'linear-gradient(135deg,#f2b33d,#d9534f)', 'Ocean': 'linear-gradient(135deg,#2193b0,#6dd5ed)', 'Forest': 'linear-gradient(135deg,#134e5e,#71b280)', 'Grape': 'linear-gradient(135deg,#8e2de2,#4a00e0)', 'Slate': 'linear-gradient(135deg,#334155,#0f172a)', 'Sand': 'linear-gradient(135deg,#e6dada,#c9b69c)', 'None (transparent)': 'transparent' };
@@ -29,7 +30,7 @@ export default async function mount(root) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r.width}" height="${r.height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css.replace(/url\([^)]*\)/g, 'none')}</style>${xml}</div></foreignObject></svg>`;
     const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
     const c = document.createElement('canvas'); c.width = r.width * scale; c.height = r.height * scale; const x = c.getContext('2d'); x.scale(scale, scale); x.drawImage(img, 0, 0);
-    download(await toBlob(c, 'image/png'), (title.value || 'code').replace(/\W+/g, '-') + '.png');
+    download(await encode(c, 'png'), (title.value || 'code').replace(/\W+/g, '-') + '.png');
   }
   const deb = debounce(render, 120);
   [code, title].forEach(x => x.addEventListener('input', deb)); [lang, theme, bg].forEach(x => x.addEventListener('change', render)); [pad, fs].forEach(x => x.addEventListener('input', render)); [nums, dots].forEach(x => x.input.addEventListener('change', render));

@@ -33,7 +33,7 @@ function countdown(root) {
   const reset = btn('Reset', () => { running = false; clearTimeout(timer); total = read(); setLeft(total); left = 0; go.textContent = 'Start'; disp.classList.remove('done'); });
   [hh, mm, ss].forEach(x => x.addEventListener('input', () => { if (!running) { total = read(); setLeft(total); left = 0; } }));
   const quick = h('div', { class: 'row' }, [1, 3, 5, 10, 15, 25, 30, 45, 60].map(m => btn(m + ' min', () => { hh.value = Math.floor(m / 60); mm.value = m % 60; ss.value = 0; reset.click(); }, 'small')));
-  root.append(h('div', { class: 'row' }, field('Hours', hh), field('Minutes', mm), field('Seconds', ss)), quick, disp, bar, h('div', { class: 'row center timer-btns' }, go, reset), h('div', { class: 'note' }, 'A sound plays when the time is up. Keep this tab open.'));
+  root.append(h('div', { class: 'row' }, field('Hours', hh), field('Minutes', mm), field('Seconds', ss)), quick, disp, bar, h('div', { class: 'row center timer-btns' }, go, reset), h('div', { class: 'note' }, 'A sound plays when the time is up. Keep this screen open.'));
 }
 
 function pomodoro(root) {

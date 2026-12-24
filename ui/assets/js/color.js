@@ -56,8 +56,6 @@ export const CVD = {
   achromatopsia: [.2126, .7152, .0722, .2126, .7152, .0722, .2126, .7152, .0722],
 };
 export function simulate(c, kind) { const m = CVD[kind]; if (!m) return c; const R = lin(c.r), G = lin(c.g), B = lin(c.b); return { r: delin(m[0] * R + m[1] * G + m[2] * B), g: delin(m[3] * R + m[4] * G + m[5] * B), b: delin(m[6] * R + m[7] * G + m[8] * B), a: c.a }; }
-export function simulateImageData(data, kind, amount = 1) { const m = CVD[kind]; const L = new Float32Array(256); for (let i = 0; i < 256; i++) L[i] = lin(i); const D = new Uint8ClampedArray(4096); for (let i = 0; i < 4096; i++) D[i] = delin(i / 4095);
-  for (let i = 0; i < data.length; i += 4) { const R = L[data[i]], G = L[data[i + 1]], B = L[data[i + 2]]; const q = v => D[Math.round(clamp(v) * 4095)]; const r = q(m[0] * R + m[1] * G + m[2] * B), g = q(m[3] * R + m[4] * G + m[5] * B), b = q(m[6] * R + m[7] * G + m[8] * B); data[i] += (r - data[i]) * amount; data[i + 1] += (g - data[i + 1]) * amount; data[i + 2] += (b - data[i + 2]) * amount; } return data; }
 // k-means palette from pixel data
 export function kmeans(data, k = 6, { step = 4, iters = 12 } = {}) {
   const px = []; for (let i = 0; i < data.length; i += 4 * step) if (data[i + 3] > 125) px.push([data[i], data[i + 1], data[i + 2]]);

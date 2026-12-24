@@ -1,5 +1,6 @@
-// Browser info, user-agent inspector and keyboard event inspector.
-import { h, field, textarea, kv, statGrid, table, debounce } from '../assets/js/ui.js';
+// System info, user-agent inspector and keyboard event inspector.
+import { h, field, textarea, kv, statGrid, table, debounce, fmtBytes, copy, btn } from '../assets/js/ui.js';
+import { callMeta } from '../assets/js/native.js';
 
 export function parseUA(ua) {
   const t = (re) => (ua.match(re) || [])[1];
@@ -23,7 +24,7 @@ export default function mount(root, ctx) {
     const ta = textarea({ value: navigator.userAgent }); ta.style.minHeight = '90px'; const out = h('div');
     const run = () => out.replaceChildren(kv(parseUA(ta.value)));
     ta.addEventListener('input', debounce(run, 100));
-    const SAMPLES = { 'This browser': navigator.userAgent, 'iPhone Safari': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1', 'Android Chrome': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36', 'Windows Edge': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0', 'Googlebot': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' };
+    const SAMPLES = { 'This app': navigator.userAgent, 'iPhone Safari': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1', 'Android Chrome': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36', 'Windows Edge': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0', 'Googlebot': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' };
     root.append(h('div', { class: 'chips' }, Object.entries(SAMPLES).map(([k, v]) => h('button', { class: 'chip', type: 'button', onclick: () => { ta.value = v; run(); } }, k))), field('User-agent string', ta), out);
     return run();
   }
@@ -42,10 +43,18 @@ export default function mount(root, ctx) {
     root.append(h('div', { class: 'note' }, 'Press any key while this page has focus.'), h('div', { class: 'row center' }, big), info, h('h3', null, 'Recent keys'), log);
     return;
   }
-  const n = navigator, s = screen;
-  const feats = { 'WebAssembly': typeof WebAssembly === 'object', 'Service workers': 'serviceWorker' in n, 'WebGL': !!document.createElement('canvas').getContext('webgl'), 'WebGPU': 'gpu' in n, 'Web Crypto': !!crypto.subtle, 'Clipboard API': !!n.clipboard, 'Share API': 'share' in n, 'Notifications': 'Notification' in window, 'Geolocation': 'geolocation' in n, 'Bluetooth': 'bluetooth' in n, 'USB': 'usb' in n, 'File System Access': 'showOpenFilePicker' in window, 'SharedArrayBuffer (cross-origin isolated)': typeof SharedArrayBuffer !== 'undefined' && crossOriginIsolated, 'Touch screen': n.maxTouchPoints > 0 };
-  root.append(statGrid([['Browser', parseUA(n.userAgent).Browser + ' ' + parseUA(n.userAgent)['Browser version'], 1], ['System', parseUA(n.userAgent)['Operating system'], 1], ['Screen', `${s.width}×${s.height}`, 1], ['Window', `${innerWidth}×${innerHeight}`, 1]]),
-    kv([['Language', n.language + (n.languages?.length > 1 ? ` (also ${n.languages.slice(1).join(', ')})` : '')], ['Time zone', Intl.DateTimeFormat().resolvedOptions().timeZone], ['Local time', new Date().toString()], ['Pixel ratio', devicePixelRatio], ['Colour depth', s.colorDepth + '-bit'], ['Colour scheme', matchMedia('(prefers-color-scheme: dark)').matches ? 'Dark' : 'Light'], ['Reduced motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Yes' : 'No'], ['CPU threads', n.hardwareConcurrency], ['Device memory', n.deviceMemory ? n.deviceMemory + ' GB (approx.)' : 'Not reported'], ['Online', n.onLine], ['Cookies enabled', n.cookieEnabled], ['Do Not Track', n.doNotTrack ?? 'Not set'], ['Connection', n.connection ? `${n.connection.effectiveType || ''} ${n.connection.downlink ? n.connection.downlink + ' Mb/s' : ''}` : 'Not reported'], ['User agent', n.userAgent]]),
-    h('h3', null, 'Features'), table(['Feature', 'Available'], Object.entries(feats).map(([k, v]) => [k, v ? '✓ Yes' : '— No'])),
-    h('div', { class: 'note' }, 'All of this is read by the page on this device. Nothing is sent anywhere.'));
+  return info(root);
+}
+// What Rust reads from the system (crates/files/src/system.rs), and what the app's own window knows.
+async function info(root) {
+  const n = navigator, s = screen; let c = {}; try { c = await callMeta('files.system') || {}; } catch (e) { console.warn(e); }
+  const view = parseUA(n.userAgent); const up = t => { const d = Math.floor(t / 86400), hr = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60); return [d && `${d} day${d > 1 ? 's' : ''}`, hr && `${hr} h`, `${m} min`].filter(Boolean).join(' '); };
+  const system = [['Computer name', c.name], ['System', c.os || view['Operating system']], ['Version', c.version], ['Build', c.kernel], ['System type', { x86_64: '64-bit (x64)', aarch64: '64-bit (ARM)', arm64: '64-bit (ARM)', x86: '32-bit (x86)' }[c.arch] || c.arch], ['Processor', c.cpu], ['Processor speed', c.mhz ? (c.mhz / 1000).toFixed(2) + ' GHz' : null], ['Cores', c.cores], ['CPU threads', n.hardwareConcurrency || c.threads], ['Memory', c.memory ? fmtBytes(c.memory) : null], ['Memory free now', c.memory ? fmtBytes(c.free) : null], ['Running since', c.uptime ? `${new Date(Date.now() - c.uptime * 1000).toLocaleString()} (${up(c.uptime)})` : null]].filter(r => r[1] != null && r[1] !== '');
+  const screenRows = () => [['Language', n.language + (n.languages?.length > 1 ? ` (also ${n.languages.slice(1).join(', ')})` : '')], ['Time zone', Intl.DateTimeFormat().resolvedOptions().timeZone], ['Local time', new Date().toString()], ['Pixel ratio', devicePixelRatio], ['Colour depth', s.colorDepth + '-bit'], ['Colour scheme', matchMedia('(prefers-color-scheme: dark)').matches ? 'Dark' : 'Light'], ['Reduced motion', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'Yes' : 'No'], ['Touch screen', n.maxTouchPoints > 0 ? 'Yes' : 'No'], ['Network', n.onLine ? 'Connected' : 'Not connected']];
+  const feats = { 'WebAssembly': typeof WebAssembly === 'object', 'WebGL': !!document.createElement('canvas').getContext('webgl'), 'WebGPU': 'gpu' in n, 'Web Crypto': !!crypto.subtle, 'Camera and microphone': !!n.mediaDevices?.getUserMedia, 'Screen recording': !!n.mediaDevices?.getDisplayMedia, 'Direct connections (WebRTC)': 'RTCPeerConnection' in window };
+  const all = () => [...system, ['Screen', `${s.width}×${s.height}`], ...screenRows(), ['Web view', `${view.Browser} ${view['Browser version']}`]].map(([k, v]) => `${k}: ${v}`).join('\n');
+  root.append(statGrid([['System', c.os || view['Operating system'], 1], ['Memory', c.memory ? fmtBytes(c.memory) : 'Not reported', 1], ['Screen', `${s.width}×${s.height}`, 1], ['Window', `${innerWidth}×${innerHeight}`, 1]]),
+    h('h3', null, 'This computer'), kv(system), h('h3', null, 'Screen and region'), kv(screenRows()),
+    h('h3', null, 'The web view this app draws its screens with'), kv([['Web view', `${view.Browser} ${view['Browser version']}`], ['User agent', n.userAgent]]), table(['Feature', 'Available'], Object.entries(feats).map(([k, v]) => [k, v ? '✓ Yes' : '— No'])),
+    h('div', { class: 'row' }, btn('Copy as text', () => copy(all()))), h('div', { class: 'note' }, 'All of this is read on this computer. Nothing is sent anywhere.'));
 }

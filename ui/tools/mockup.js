@@ -49,8 +49,8 @@ export default function mount(root, ctx) {
   const ctl = controls(spec, s, draw);
   const getOut = () => { if (+s.scale === 2 && img) { const [b, bx] = makeCanvas(img.width * 2, img.height * 2); bx.imageSmoothingQuality = 'high'; bx.drawImage(img, 0, 0, b.width, b.height); return compose(b, s); } return out; };
   const save = async () => { if (!img) return; download(await encode(getOut(), s.fmt, .92), `mockup.${EXT[s.fmt]}`); };
-  const toClip = async () => { if (!img) return; try { const b = await encode(getOut(), 'png'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); toast('Copied the image'); } catch { toast('The browser did not allow copying images here', 'bad'); } };
-  const zone = fileZone({ accept: 'image/*', label: 'Choose a screenshot', onFiles: async ([f]) => { img = await fileToCanvas(f); draw(); } });
+  const toClip = async () => { if (!img) return; try { const b = await encode(getOut(), 'png'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); toast('Copied the image'); } catch { toast('The picture could not be copied here', 'bad'); } };
+  const zone = fileZone({ accept: 'image/*', label: 'Choose a screenshot', onFiles: async ([f]) => { try { img = await fileToCanvas(f, { minPx: 1200 }); } catch (e) { return toast(e.message, 'bad'); } draw(); } });
   root.append(zone, ctl, prev, h('div', { class: 'row' }, btn('Save image', save, 'primary'), btn('Copy image', toClip))); draw();
   if (ctx.files?.length) zone.take(ctx.files);
 }

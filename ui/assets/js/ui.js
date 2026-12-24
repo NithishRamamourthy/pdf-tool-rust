@@ -1,5 +1,5 @@
 // Shared helpers for every tool.
-import { saveFile, reveal } from './native.js';
+import { saveFile, reveal, callBlob } from './native.js';
 export const BASE = new URL('../../', import.meta.url).href; // site root
 
 // Let tool code pass null or false to append/replaceChildren/before/after to mean "nothing" (the DOM would print "null").
@@ -134,19 +134,16 @@ export async function download(data, name, type) {
     return r;
   } catch (e) { console.error(e); toast('Could not save the file: ' + e.message, 'bad'); }
 }
-export async function zipBlob(entries) {
-  const { zipSync } = await lib.fflate();
-  const files = {}; const used = new Set();
-  for (const e of entries) {
-    let n = e.name; let i = 1;
-    while (used.has(n)) n = baseName(e.name) + ` (${i++})` + (extOf(e.name) ? '.' + extOf(e.name) : '');
-    used.add(n);
-    const src = e.data ?? e.blob; // results from fileTool and the image tools carry .blob
-    const d = src instanceof Blob ? new Uint8Array(await src.arrayBuffer()) : typeof src === 'string' ? new TextEncoder().encode(src) : src instanceof ArrayBuffer ? new Uint8Array(src) : src;
-    if (!(d instanceof Uint8Array)) throw new Error(`Nothing to save for ${n}.`);
-    files[n] = [d, { level: /\.(png|jpe?g|webp|gif|zip|pdf|mp4|webm|mp3|avif)$/i.test(n) ? 0 : 6 }];
-  }
-  return new Blob([zipSync(files)], { type: 'application/zip' });
+// TEMPORARY: lets a test bridge built with a single other engine crate (t.sh) save ZIPs. The app always has files.zip, so remove this and the catch in zipBlob once every area is merged.
+async function zipWithoutEngine(list) { const { zipSync } = await lib.fflate(); const o = {}; for (const e of list) { let n = e.name, i = 1; while (o[n]) n = baseName(e.name) + ` (${i++})` + (extOf(e.name) ? '.' + extOf(e.name) : ''); o[n] = new Uint8Array(await new Blob([e.data]).arrayBuffer()); } return new Blob([zipSync(o)], { type: 'application/zip' }); }
+/** Pack results into one ZIP. entries: [{ name (may hold folders), data or blob }]. Names that repeat get (1), (2) and so on. */
+export async function zipBlob(entries, opts) {
+  const files = [...entries].map(e => { const data = e.data ?? e.blob; // results from fileTool and the image tools carry .blob
+    if (!(data instanceof Blob || data instanceof Uint8Array || data instanceof ArrayBuffer || typeof data === 'string')) throw new Error(`Nothing to save for ${e.name}.`);
+    return { name: e.name, data }; });
+  if (!files.length) throw new Error('There is nothing to put in the ZIP.');
+  const now = Date.now() - new Date().getTimezoneOffset() * 60000; // ZIP keeps local time
+  try { return await callBlob('files.zip', { now }, files, opts); } catch (e) { if (e.code !== 'unknown_op') throw e; return zipWithoutEngine(files); }
 }
 
 export function toast(msg, kind) {

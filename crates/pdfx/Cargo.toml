@@ -8,3 +8,12 @@ og-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 lopdf = { workspace = true }
+image = { workspace = true }
+png = "0.18"
+webp = { version = "0.3", default-features = false }
+hayro = "0.10"
+subsetter = "0.2"
+rustybuzz = "0.20"
+unicode-bidi = "0.3"
+kamadak-exif = "0.6"
+zip = { version = "8", default-features = false }

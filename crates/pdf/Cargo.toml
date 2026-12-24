@@ -5,6 +5,16 @@ edition.workspace = true
 publish.workspace = true
 [dependencies]
 og-core = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 lopdf = { workspace = true }
+image = { workspace = true }
+flate2 = "1.1"
+getrandom = "0.4"
+jpeg-encoder = "0.7"
+memchr = "2"
+rayon = "1"
+rustybuzz = "0.20"
+subsetter = { version = "0.2", default-features = false }
+ttf-parser = "0.25"
+unicode-bidi = "0.3"
+unicode-normalization = "0.1"

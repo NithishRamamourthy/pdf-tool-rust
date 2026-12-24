@@ -1,14 +1,13 @@
 // Favicon generator: from an image, or from a letter or emoji. Makes ICO, PNG sizes, a web manifest and the HTML tags.
-import { h, btn, fileZone, outBox, download, toBlob, makeCanvas, loadImg, zipBlob, loadCSS, debounce } from '../assets/js/ui.js';
+// The icons are drawn here (letters need the fonts); the engine writes the PNG, ICO and ZIP files.
+import { h, btn, fileZone, outBox, download, makeCanvas, loadCSS, debounce, err } from '../assets/js/ui.js';
 import { controls } from './_controls.js';
+import { call } from '../assets/js/native.js';
+import { encode, fileToCanvas, packZip } from '../assets/js/imgio.js';
+import { pixels } from '../assets/js/imgnative.js';
 
-export async function makeIco(canvases) { // PNG-in-ICO, supported by every current browser
-  const pngs = await Promise.all(canvases.map(async c => new Uint8Array(await (await toBlob(c)).arrayBuffer())));
-  const n = pngs.length, head = 6 + 16 * n, total = head + pngs.reduce((a, p) => a + p.length, 0); const buf = new Uint8Array(total), dv = new DataView(buf.buffer);
-  dv.setUint16(2, 1, true); dv.setUint16(4, n, true); let off = head;
-  pngs.forEach((p, i) => { const c = canvases[i], e = 6 + 16 * i; buf[e] = c.width >= 256 ? 0 : c.width; buf[e + 1] = c.height >= 256 ? 0 : c.height; dv.setUint16(e + 4, 1, true); dv.setUint16(e + 6, 32, true); dv.setUint32(e + 8, p.length, true); dv.setUint32(e + 12, off, true); buf.set(p, off); off += p.length; });
-  return new Blob([buf], { type: 'image/x-icon' });
-}
+/** An ICO with one picture per canvas. */
+export const makeIco = async canvases => (await call('img.pack', { files: [{ name: 'icon.ico', from: canvases.map((_, i) => i), fmt: 'ico' }] }, canvases.map(pixels))).files[0].blob;
 const SIZES = [[16, 'favicon-16x16.png'], [32, 'favicon-32x32.png'], [48, 'favicon-48x48.png'], [180, 'apple-touch-icon.png'], [192, 'android-chrome-192x192.png'], [512, 'android-chrome-512x512.png']];
 function roundRect(x, w, r) { x.beginPath(); x.moveTo(r, 0); x.arcTo(w, 0, w, w, r); x.arcTo(w, w, 0, w, r); x.arcTo(0, w, 0, 0, r); x.arcTo(0, 0, w, 0, r); x.closePath(); }
 
@@ -17,14 +16,14 @@ export function drawIcon(size, s, img) {
   x.save(); if (s.shape !== 'square' || s.mode === 'letter') { if (s.shape === 'circle') { x.beginPath(); x.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); } else roundRect(x, size, r); x.clip(); }
   if (s.mode === 'letter' || s.bgOn) { if (s.grad) { const g = x.createLinearGradient(0, 0, size, size); g.addColorStop(0, s.bg); g.addColorStop(1, s.bg2); x.fillStyle = g; } else x.fillStyle = s.bg; x.fillRect(0, 0, size, size); }
   if (s.mode === 'letter') { let fs = size * s.scale / 100; x.font = `${s.weight} ${fs}px ${s.font}`; const mw = x.measureText(s.text).width; if (mw > size * .88) fs *= size * .88 / mw; x.fillStyle = s.fg; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = `${s.weight} ${fs}px ${s.font}`; const m = x.measureText(s.text); const asc = m.actualBoundingBoxAscent || fs * .7, desc = m.actualBoundingBoxDescent || 0; x.fillText(s.text, size / 2, size / 2 + (asc - desc) / 2); }
-  else if (img) { const pad = size * s.pad / 100, box = size - pad * 2; const k = Math.min(box / img.width, box / img.height); const w = img.width * k, hh = img.height * k; x.imageSmoothingQuality = 'high'; x.drawImage(img, (size - w) / 2, (size - hh) / 2, w, hh); }
+  else if (img) { const pad = size * s.pad / 100, box = size - pad * 2; const k = Math.min(box / img.width, box / img.height); const w = img.width * k, hh = img.height * k; let cur = img; while (cur.width / 2 > w * 1.2) { const [t, tx] = makeCanvas(cur.width / 2, cur.height / 2); tx.imageSmoothingQuality = 'high'; tx.drawImage(cur, 0, 0, t.width, t.height); cur = t; } x.imageSmoothingQuality = 'high'; x.drawImage(cur, (size - w) / 2, (size - hh) / 2, w, hh); } // halving first keeps small icons crisp
   x.restore(); return c;
 }
 
 export default function mount(root, ctx) {
   const mode = ctx.cfg.mode; loadCSS('vendor/fonts/fonts.css'); let img = null; const s = { mode };
-  const prev = h('div', { class: 'row', style: { alignItems: 'flex-end', gap: '18px', flexWrap: 'wrap' } }); const code = outBox('', { lang: 'html' });
-  const zone = mode === 'image' ? fileZone({ accept: 'image/*', label: 'Drop a logo or image', sub: 'Square images work best. SVG, PNG, JPG and WebP all work.', onFiles: async fs => { img = await loadImg(fs[0]); draw(); } }) : null;
+  const prev = h('div', { class: 'row', style: { alignItems: 'flex-end', gap: '18px', flexWrap: 'wrap' } }); const code = outBox('', { lang: 'html' }); const msg = h('div');
+  const zone = mode === 'image' ? fileZone({ accept: 'image/*', label: 'Drop a logo or image', sub: 'Square images work best. SVG, PNG, JPG and WebP all work.', onFiles: async fs => { try { img = await fileToCanvas(fs[0], { minPx: 512, maxPx: 2048 }); msg.replaceChildren(); draw(); } catch (e) { msg.replaceChildren(err(e)); } } }) : null;
   const spec = mode === 'image' ? [{ key: 'shape', type: 'seg', options: [['square', 'As is'], ['rounded', 'Rounded'], ['circle', 'Circle']], value: 'square' }, { key: 'radius', type: 'range', label: 'Corner', min: 0, max: 50, value: 20, unit: '%' }, { key: 'pad', type: 'range', label: 'Padding', min: 0, max: 30, value: 0, unit: '%' }, { key: 'bgOn', type: 'check', label: 'Background colour' }, { key: 'bg', type: 'color', label: 'Background', value: '#ffffff' }, { key: 'grad', type: 'check', label: 'Gradient' }, { key: 'bg2', type: 'color', label: 'Gradient to', value: '#e0e7ff' }, { key: 'name', label: 'App name (for the manifest)', value: 'My Site' }, { key: 'theme', type: 'color', label: 'Theme colour', value: '#4f46e5' }]
     : [{ key: 'text', label: 'Letter, letters or emoji', value: 'O', width: '160px' }, { key: 'shape', type: 'seg', options: [['square', 'Square'], ['rounded', 'Rounded'], ['circle', 'Circle']], value: 'rounded' }, { key: 'radius', type: 'range', label: 'Corner', min: 0, max: 50, value: 22, unit: '%' }, { key: 'bg', type: 'color', label: 'Background', value: '#4f46e5' }, { key: 'grad', type: 'check', label: 'Gradient' }, { key: 'bg2', type: 'color', label: 'Gradient to', value: '#ec4899' }, { key: 'fg', type: 'color', label: 'Text', value: '#ffffff' }, { key: 'font', type: 'select', label: 'Font', options: [["'OG inter', system-ui, sans-serif", 'Inter'], ["'OG poppins', sans-serif", 'Poppins'], ["'OG montserrat', sans-serif", 'Montserrat'], ["'OG playfair-display', serif", 'Playfair Display'], ["'OG fraunces', serif", 'Fraunces'], ["'OG roboto-slab', serif", 'Roboto Slab'], ["'OG jetbrains-mono', monospace", 'JetBrains Mono'], ["'OG caveat', cursive", 'Caveat'], ['system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif', 'System (best for emoji)']], value: "'OG inter', system-ui, sans-serif" }, { key: 'weight', type: 'seg', options: [['400', 'Regular'], ['700', 'Bold']], value: '700' }, { key: 'scale', type: 'range', label: 'Size', min: 30, max: 95, value: 62, unit: '%' }, { key: 'name', label: 'App name (for the manifest)', value: 'My Site' }];
   const ctl = controls(spec, s, debounce(() => draw(), 40));
@@ -34,8 +33,8 @@ export default function mount(root, ctx) {
     prev.replaceChildren(...[[512, 128], [180, 90], [48, 48], [32, 32], [16, 16]].map(([sz, show]) => { const c = drawIcon(sz, s, img); c.style.cssText = `width:${show}px;height:${show}px;image-rendering:${sz <= 32 ? 'pixelated' : 'auto'}`; return h('div', { class: 'stack center', style: { gap: '4px', alignItems: 'center' } }, h('div', { class: 'checker gen-prev', style: { padding: '6px', minHeight: 0 } }, c), h('span', { class: 'muted', style: { fontSize: '12px' } }, sz + 'px')); }),
       h('div', { class: 'stack', style: { gap: '4px' } }, h('span', { class: 'lbl' }, 'In a browser tab'), h('div', { class: 'row center', style: { gap: '8px', padding: '8px 12px', background: 'var(--panel2)', borderRadius: '10px 10px 0 0', width: '220px', fontSize: '13px' } }, (() => { const c = drawIcon(32, s, img); c.style.cssText = 'width:16px;height:16px'; return c; })(), s.name)));
     code.set(tags()); }
-  async function all() { const cs = SIZES.map(([sz, n]) => [drawIcon(sz, s, img), n]); const entries = await Promise.all(cs.map(async ([c, n]) => ({ name: n, data: await toBlob(c) }))); entries.push({ name: 'favicon.ico', data: await makeIco([16, 32, 48].map(z => drawIcon(z, s, img))) }, { name: 'site.webmanifest', data: manifest() }, { name: 'favicon-tags.html', data: tags() + '\n' }); return entries; }
-  const acts = h('div', { class: 'row center' }, btn('Download all (ZIP)', async () => { if (mode === 'image' && !img) return; download(await zipBlob(await all()), 'favicons.zip'); }, 'primary'), btn('favicon.ico only', async () => { if (mode === 'image' && !img) return; download(await makeIco([16, 32, 48].map(z => drawIcon(z, s, img))), 'favicon.ico'); }), btn('512px PNG', async () => { if (mode === 'image' && !img) return; download(await toBlob(drawIcon(512, s, img)), 'icon-512.png'); }, 'small'));
-  root.append(zone, ctl, prev, acts, h('div', { class: 'lbl' }, 'Put these tags in your page head'), code);
-  document.fonts.ready.then(draw); draw();
+  const all = () => packZip([...SIZES.map(([sz, name]) => ({ name, canvas: drawIcon(sz, s, img) })), { name: 'favicon.ico', canvases: [16, 32, 48].map(z => drawIcon(z, s, img)) }], [{ name: 'site.webmanifest', text: manifest() }, { name: 'favicon-tags.html', text: tags() + '\n' }], 'favicons.zip');
+  const acts = h('div', { class: 'row center' }, btn('Download all (ZIP)', async () => { if (mode === 'image' && !img) return; download(await all(), 'favicons.zip'); }, 'primary'), btn('favicon.ico only', async () => { if (mode === 'image' && !img) return; download(await makeIco([16, 32, 48].map(z => drawIcon(z, s, img))), 'favicon.ico'); }), btn('512px PNG', async () => { if (mode === 'image' && !img) return; download(await encode(drawIcon(512, s, img), 'png'), 'icon-512.png'); }, 'small'));
+  root.append(zone, ctl, prev, msg, acts, h('div', { class: 'lbl' }, 'Put these tags in your page head'), code);
+  document.fonts.ready.then(draw); draw(); if (ctx.files?.length) zone?.take(ctx.files);
 }

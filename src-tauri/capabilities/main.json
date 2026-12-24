@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The app's screens may send frames to the engine. Nothing else.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-native-call"]
+}

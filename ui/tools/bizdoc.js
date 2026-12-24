@@ -143,6 +143,6 @@ export default function mount(root, ctx) {
     btn('Import .json', () => { const i = h('input', { type: 'file', accept: '.json,application/json' }); i.onchange = async () => { try { const d = JSON.parse(await readText(i.files[0])); if (!Array.isArray(d.lines)) throw 0; doc = { ...fresh(), ...d, type }; save(); location.reload(); } catch { toast('That file is not a document exported from here.', 'bad'); } }; i.click(); }, 'small'),
     btn('New document', () => { if (!confirm('Start a new document? Your business details stay.')) return; const used = parseInt(String(doc.num).match(/(\d+)\D*$/)?.[1] || '0', 10); store.set('biz.num.' + type, Math.max(store.get('biz.num.' + type, 1), used + 1)); store.set('biz.draft.' + type, null); doc = fresh(); save(); location.reload(); }, 'small ghost'));
 
-  root.append(h('div', { class: 'note' }, 'Everything stays in this browser. Your business details and the current draft are saved here automatically.'), actions, h('div', { class: 'biz-grid' }, form, h('div', { class: 'biz-prev' }, preview)));
+  root.append(h('div', { class: 'note' }, 'Everything stays on this computer. Your business details and the current draft are saved here automatically.'), actions, h('div', { class: 'biz-grid' }, form, h('div', { class: 'biz-prev' }, preview)));
   drawLines(); draw();
 }

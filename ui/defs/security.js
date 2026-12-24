@@ -1,4 +1,4 @@
-// Security: passwords, keys, 2FA codes, encryption and inspection. Everything runs in the browser.
+// Security: passwords, keys, 2FA codes, encryption and inspection. Everything runs on this computer.
 import { t } from './_helpers.js';
 const C = 'security';
 const s = (id, name, desc, mode, meta = {}, cfg = {}) => t(C, id, name, desc, 'secgen', { mode, ...cfg }, meta);

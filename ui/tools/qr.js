@@ -1,5 +1,6 @@
 // QR code generator (cfg.kind: text | wifi | vcard | url | email | sms | geo | event).
-import { h, field, input, select, textarea, check, color, btn, lib, download, toBlob, err, debounce, range } from '../assets/js/ui.js';
+import { h, field, input, select, textarea, check, color, btn, lib, download, err, debounce, range } from '../assets/js/ui.js';
+import { encode } from '../assets/js/imgio.js';
 import { controls } from './_controls.js';
 
 const esc = s => String(s).replace(/([\;,:"])/g, '\\$1');
@@ -39,7 +40,7 @@ export default function mount(root, ctx) {
       out.innerHTML = svg; if (logoImg) { const s = out.querySelector('svg'); const vb = s.viewBox.baseVal.width; const w = vb * .22; s.insertAdjacentHTML('beforeend', `<rect x="${(vb - w) / 2 - .5}" y="${(vb - w) / 2 - .5}" width="${w + 1}" height="${w + 1}" fill="${bg.value}" rx="1"/><image href="${logoImg.src}" x="${(vb - w) / 2}" y="${(vb - w) / 2}" width="${w}" height="${w}"/>`); svg = s.outerHTML; }
     } catch (e) { out.replaceChildren(); const m = String(e?.message || e); msg.replaceChildren(err(/overflow|too long|length/i.test(m) ? 'That is too much text for one QR code. Try a shorter text or a lower error correction level.' : m)); }
   }
-  async function png() { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/href="blob:[^"]+"/, logoImg ? `href="${await toData(logoImg)}"` : '')); await img.decode(); const c = document.createElement('canvas'); c.width = c.height = size.value; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); download(await toBlob(c), 'qr-code.png'); }
+  async function png() { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace(/href="blob:[^"]+"/, logoImg ? `href="${await toData(logoImg)}"` : '')); await img.decode(); const c = document.createElement('canvas'); c.width = c.height = size.value; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); download(await encode(c, 'png'), 'qr-code.png'); }
   const toData = async im => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); return c.toDataURL(); };
   const deb = debounce(run, 150);
   root.append(controls(K.inputs, st, deb), K.note ? h('div', { class: 'note' }, K.note) : null,

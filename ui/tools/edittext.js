@@ -1,8 +1,10 @@
 // Edit PDF Text: click a line to change its words, add new text boxes, and sign with a drawn signature.
-// A changed line is covered with white and written again in a matching font at the same place and size.
-import { h, btn, download, toast, err, lib, fmtBytes } from '../assets/js/ui.js';
-import { openJs, openLib, saveLib, renderPage, pdfZone, pdfInfoLine, encNote, embedFont } from '../assets/js/pdfkit.js';
+// A changed line is covered with white and written again in a matching font at the same place and size. Rust (crates/pdfx) writes the file.
+import { h, btn, download, toast, err, fmtBytes } from '../assets/js/ui.js';
+import { openJs, renderPage, pdfZone, pdfInfoLine, encNote } from '../assets/js/pdfkit.js';
 import { readPage } from '../assets/js/pdftext.js';
+import { call } from '../assets/js/native.js';
+import { fromDataURL, missingNote } from '../assets/js/pdfxnative.js';
 
 const fontKind = l => l.mono ? (l.bold ? 'monoBold' : 'mono') : l.serif ? (l.bold ? 'serifBold' : 'serif') : l.bold ? 'bold' : 'sans';
 const cssFont = k => /mono/.test(k) ? 'DejaVu Sans Mono, Consolas, monospace' : /serif/.test(k) ? 'DejaVu Serif, Georgia, serif' : 'DejaVu Sans, Arial, sans-serif';
@@ -51,15 +53,13 @@ export default function mount(root, ctx) { let item = null, js = null, pageNo = 
   tools.append(prev, pager, next, h('span', { style: { width: '12px' } }), addBtn, h('label', { class: 'row', style: { gap: '4px' } }, 'Size', size), h('label', { class: 'row', style: { gap: '4px' } }, 'Colour', colour), sigBtn, undo, saveBtn);
   const status = () => { const n = countChanges(); saveBtn.textContent = n ? `Save PDF (${n} change${n === 1 ? '' : 's'})` : 'Save PDF'; };
   async function save() { if (!countChanges()) return toast('Change some text first.', 'bad'); saveBtn.disabled = true; out.replaceChildren(h('div', { class: 'note' }, 'Saving…'));
-    try { const L = await lib.pdflib(); const { rgb } = L; const doc = await openLib(item.bytes); const fonts = {}; const font = async k => fonts[k] ||= await embedFont(doc, k);
-      const hexRgb = s => rgb(parseInt(s.slice(1, 3), 16) / 255, parseInt(s.slice(3, 5), 16) / 255, parseInt(s.slice(5, 7), 16) / 255);
-      for (const [n, e] of edits) { const pg = doc.getPage(n - 1); const box = pg.getCropBox(); const X = vx => box.x + vx, Y = vy => box.y + box.height - vy;
-        for (const { line: l, text, kind } of e.lines.values()) { const pad = l.size * .12; pg.drawRectangle({ x: X(l.x0) - pad, y: Y(l.y + l.size * .28), width: l.x1 - l.x0 + pad * 2, height: l.size * 1.14, color: rgb(1, 1, 1) });
-          if (text.trim()) { const f = await font(kind); pg.drawText(text, { x: X(l.x0), y: Y(l.y), size: l.size, font: f, color: rgb(0.07, 0.07, 0.07) }); } }
-        for (const b of e.boxes) { if (!b.text.trim()) continue; const f = await font('sans'); b.text.split('\n').forEach((ln, i) => pg.drawText(ln, { x: X(b.x + 3), y: Y(b.y + b.size * (1.05 + i * 1.2)), size: b.size, font: f, color: hexRgb(b.color) })); }
-        for (const s of e.sigs) { const png = await doc.embedPng(s.url); pg.drawImage(png, { x: X(s.x), y: Y(s.y + s.h), width: s.w, height: s.h }); } }
-      const blob = await saveLib(doc); const name = item.name + '-edited.pdf'; download(blob, name);
-      out.replaceChildren(h('div', { class: 'ok-box' }, `Saved ${countChanges()} change${countChanges() === 1 ? '' : 's'}. `, btn('Download again', () => download(blob, name)), h('span', { class: 'note' }, ' ' + fmtBytes(blob.size))), h('div', { class: 'note' }, 'Changed lines are covered and written again on top, so the old words may still be found by copying or searching. Run the Redaction Checker if they must be gone for good.'));
+    try { const items = [], pics = [];
+      for (const [n, e] of edits) { const page = n - 1;
+        for (const { line: l, text, kind } of e.lines.values()) items.push({ type: 'retype', page, x: l.x0, w: l.x1 - l.x0, y: l.y, size: l.size, font: kind, text, color: '#121212' });
+        for (const b of e.boxes) if (b.text.trim()) items.push({ type: 'box', page, x: b.x, y: b.y, size: b.size, text: b.text, color: b.color });
+        for (const s of e.sigs) { items.push({ type: 'sign', page, x: s.x, y: s.y, w: s.w, h: s.h, img: pics.length }); pics.push({ name: 'signature.png', data: fromDataURL(s.url) }); } }
+      const { meta, files: [{ blob }] } = await call('pdfx.edit', { items, unturned: true }, [{ name: item.file.name, data: item.bytes }, ...pics]); const name = item.name + '-edited.pdf'; download(blob, name); const miss = missingNote(meta.missing);
+      out.replaceChildren(h('div', { class: 'ok-box' }, `Saved ${countChanges()} change${countChanges() === 1 ? '' : 's'}. `, btn('Download again', () => download(blob, name)), h('span', { class: 'note' }, ' ' + fmtBytes(blob.size))), miss ? h('div', { class: 'note' }, miss) : '', h('div', { class: 'note' }, 'Changed lines are covered and written again on top, so the old words may still be found by copying or searching. Run the Redaction Checker if they must be gone for good.'));
     } catch (e) { console.error(e); out.replaceChildren(err(e)); } saveBtn.disabled = false; }
   const zone = pdfZone({ onLoad: async r => { item = r; edits.clear(); info.replaceChildren(pdfInfoLine(r), r.encrypted ? encNote() : ''); out.replaceChildren(); if (r.encrypted) return;
     try { js = await openJs(r.bytes); tools.style.display = ''; await show(1); tip.textContent = 'Click any line to change it. Press Enter when done, or Esc to undo.'; } catch (e) { stage.replaceChildren(err(e)); } } });

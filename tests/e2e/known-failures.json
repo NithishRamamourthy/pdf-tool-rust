@@ -1,0 +1,4 @@
+{
+  "fb/p2p-share": "needs the app open twice, and a test can only drive one window",
+  "fb/collab-whiteboard": "needs the app open twice, and a test can only drive one window"
+}

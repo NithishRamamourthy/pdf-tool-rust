@@ -56,7 +56,7 @@ export default [
   P('convert', 'pdf-to-csv', 'PDF to CSV', 'Export the tables in a PDF as CSV files.', 'pdfconv', { mode: 'csv' }, { sym: 'Pc', kw: 'csv table extract' }),
   P('convert', 'pdf-to-html', 'PDF to HTML', 'Turn a PDF into a web page with selectable text.', 'pdfview', { mode: 'tohtml' }, { sym: 'Ph', kw: 'web convert' }),
   P('convert', 'pdf-to-epub', 'PDF to EPUB', 'Make an e-book that reflows on e-readers, with chapters from the PDF.', 'pdfconv', { mode: 'epub' }, { sym: 'Ep', kw: 'ebook kindle kobo reader' }),
-  P('convert', 'pdf-to-audio', 'PDF to Audio', 'Listen to a PDF read aloud, or save it as an audio file.', 'smart', { mode: 'audio' }, { sym: 'Au', kw: 'speech read aloud tts listen' }),
+  P('convert', 'pdf-to-audio', 'PDF to Audio', 'Listen to a PDF read aloud with the voices on this computer.', 'smart', { mode: 'audio' }, { sym: 'Au', kw: 'speech read aloud tts listen' }),
   G('convert', 'ebook-to-pdf', 'eBook to PDF', 'Convert EPUB, MOBI and AZW3 e-books (without DRM) to PDF.', 'importer', { mode: 'ebook' }, { accepts: '.epub,.mobi,.azw3,.azw,.prc', sym: 'Eb', kw: 'epub mobi kindle convert' }),
   P('convert', 'pdf-to-zip', 'PDF to ZIP', 'Save every page as a picture, all in one ZIP file.', 'pdfconv', { mode: 'zip' }, { sym: 'Zp', kw: 'images archive pages' }),
   P('convert', 'invert-pdf', 'Invert PDF Colours', 'Make a PDF dark, sepia or greyscale for easier reading or printing.', 'pdfconv', { mode: 'invert' }, { sym: 'Iv', kw: 'dark mode night grayscale sepia' }),

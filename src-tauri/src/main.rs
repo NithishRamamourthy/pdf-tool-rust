@@ -80,7 +80,7 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Offgrid could not start");
-    app.run(|app, event| if let RunEvent::Exit = event { if let Some(a) = app.try_state::<App>() { a.scratch.remove(); } });
+    app.run(|app, event| if let RunEvent::Exit = event { if let Some(a) = app.try_state::<App>() { a.engine.stop_jobs(); a.scratch.remove(); } });
 }
 
 #[cfg(test)]

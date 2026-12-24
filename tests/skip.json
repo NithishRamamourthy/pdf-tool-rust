@@ -1,1 +1,6 @@
-{}
+{
+  "og/compress-pdf": "Its 'Smallest: pages as images, 72 DPI' option became 'Pages as pictures' plus a DPI list in the newer screen. Covered by fb/compress-pdf and app/compress-pdf.",
+  "og/browser-info": "The screen now shows facts about the computer; its Browser figure is now Web view. Covered by app/browser-info.",
+  "og/http-client": "Needs a sample file served by the page's own server, and the app has none. Covered by app/http-client, which starts its own.",
+  "og/image-splitter": "Expects every piece to be over 1000 bytes; the Rust PNGs of flat areas are smaller. app/image-splitter checks that the pieces rebuild the picture exactly."
+}

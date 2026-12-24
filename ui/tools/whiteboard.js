@@ -2,7 +2,7 @@
 // link (same pairing as device sharing) and with other tabs on this device. Saves as PNG or PDF.
 import { h, btn, download, toast } from '../assets/js/ui.js';
 import { pairing } from '../assets/js/rtc.js';
-import { newLib, saveLib } from '../assets/js/pdfkit.js';
+import { callBlob } from '../assets/js/native.js';
 import { store } from '../assets/js/store.js';
 
 const W = 1600, H = 1000; const COLORS = ['#1b1b1b', '#c8442b', '#1f6fd1', '#1f9d55', '#e2a400', '#8e44ad', '#ffffff'];
@@ -23,7 +23,7 @@ export default function mount(root, ctx) { const st = { tool: 'pen', c: COLORS[0
   const counter = h('span', { class: 'note' });
   const paint = () => { x.clearRect(0, 0, W, H); for (const s of shapes) drawShape(x, s); if (cur) drawShape(x, cur); cv.dataset.shapes = shapes.length; counter.textContent = `${shapes.length} item${shapes.length === 1 ? '' : 's'}`; };
   const persist = () => store.set('board', shapes.slice(-3000));
-  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('foliobench-board') : null; const tabId = uid();
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('offgrid-board') : null; const tabId = uid();
   const send = m => { const j = JSON.stringify(m); if (ch?.readyState === 'open') ch.send(j); bc?.postMessage({ from: tabId, j }); };
   const apply = (m, fromPeer) => { if (m.k === 'add') { if (!shapes.some(s => s.id === m.s.id)) shapes.push(m.s); } else if (m.k === 'del') shapes = shapes.filter(s => s.id !== m.id); else if (m.k === 'clear') shapes = []; else if (m.k === 'sync') { const have = new Set(shapes.map(s => s.id)); for (const s of m.shapes) if (!have.has(s.id)) shapes.push(s); }
     persist(); paint(); };
@@ -42,7 +42,7 @@ export default function mount(root, ctx) { const st = { tool: 'pen', c: COLORS[0
   const width = h('input', { type: 'range', min: 1, max: 12, value: st.w, oninput: e => st.w = +e.target.value });
   const flat = () => { const o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d'); ox.fillStyle = '#fff'; ox.fillRect(0, 0, W, H); ox.drawImage(cv, 0, 0); return o; };
   const png = () => new Promise(r => flat().toBlob(r, 'image/png'));
-  const exportPdf = async () => { const doc = await newLib(); const im = await doc.embedPng(await (await png()).arrayBuffer()); const p = doc.addPage([842, 842 * H / W]); p.drawImage(im, { x: 0, y: 0, width: 842, height: 842 * H / W }); download(await saveLib(doc), 'whiteboard.pdf'); };
+  const exportPdf = async () => { try { download(await callBlob('docs.images_to_pdf', { page: [842, 842 * H / W], margin: 0, title: 'Whiteboard' }, [{ name: 'whiteboard.png', data: await png() }]), 'whiteboard.pdf'); } catch (e) { toast(e.message, 'bad'); } };
   const pair = pairing({ onOpen: c => { ch = c; c.onmessage = e => apply(JSON.parse(e.data), true); c.send(JSON.stringify({ k: 'sync', shapes })); toast('Connected. You are now drawing together.'); }, onClose: () => { ch = null; } });
   root.append(h('div', { class: 'row', style: { flexWrap: 'wrap' } }, ...toolBtns), h('div', { class: 'row', style: { flexWrap: 'wrap' } }, ...sw, h('label', { class: 'row', style: { gap: '6px' } }, 'Size', width), btn('Undo', undo), btn('Redo', redoIt), btn('Clear board', () => { if (shapes.length && !confirm('Clear the whole board for everyone?')) return; shapes = []; redo.length = 0; persist(); paint(); send({ k: 'clear' }); }), counter),
     cv, h('div', { class: 'row' }, btn('Save as PNG', async () => download(await png(), 'whiteboard.png'), 'primary'), btn('Save as PDF', exportPdf)),

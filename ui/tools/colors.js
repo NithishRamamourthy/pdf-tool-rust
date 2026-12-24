@@ -1,7 +1,9 @@
 // Colour tools. cfg.mode: picker | palette | contrast | extract | imgpalette | blind
-import { h, field, btn, select, range, check, copy, toast, download, toBlob, fileZone, loadImg, makeCanvas, table, baseName, err } from '../assets/js/ui.js';
+import { h, field, btn, select, range, check, copy, toast, download, fileZone, makeCanvas, table, baseName, err } from '../assets/js/ui.js';
 import { store } from '../assets/js/store.js';
 import * as K from '../assets/js/color.js';
+import { encode, fileToCanvas } from '../assets/js/imgio.js';
+import { Pic, latest } from '../assets/js/imgnative.js';
 
 const sw = (c, label, onclick) => { const x = K.hex(c); return h('button', { type: 'button', class: 'cswatch', style: { background: x, color: K.textOn(c) }, title: 'Copy ' + x, onclick: onclick || (() => { copy(x); toast('Copied ' + x); }) }, h('span', null, label ?? x)); };
 const strip = (cols, labels) => h('div', { class: 'cstrip' }, cols.map((c, i) => sw(c, labels?.[i])));
@@ -11,7 +13,7 @@ const colorInput = (value, onchange) => { const t = h('input', { type: 'text', v
   p.addEventListener('input', () => { t.value = p.value; onchange(K.parse(p.value)); });
   const w = h('div', { class: 'row center', style: { gap: '6px', flexWrap: 'nowrap' } }, p, t); w.set = set; w.text = t; return w; };
 const exportBar = (cols, name = 'palette') => { const hx = cols.map(c => K.hex(c));
-  const png = async () => { const [cv, x] = makeCanvas(hx.length * 160, 200); hx.forEach((v, i) => { x.fillStyle = v; x.fillRect(i * 160, 0, 160, 160); x.fillStyle = '#222'; x.font = '600 18px system-ui'; x.fillText(v.toUpperCase(), i * 160 + 14, 188); }); x.fillStyle = '#fff'; x.globalCompositeOperation = 'destination-over'; x.fillRect(0, 0, cv.width, cv.height); download(await toBlob(cv), name + '.png'); };
+  const png = async () => { const [cv, x] = makeCanvas(hx.length * 160, 200); hx.forEach((v, i) => { x.fillStyle = v; x.fillRect(i * 160, 0, 160, 160); x.fillStyle = '#222'; x.font = '600 18px system-ui'; x.fillText(v.toUpperCase(), i * 160 + 14, 188); }); x.fillStyle = '#fff'; x.globalCompositeOperation = 'destination-over'; x.fillRect(0, 0, cv.width, cv.height); download(await encode(cv, 'png'), name + '.png'); };
   return h('div', { class: 'row' }, btn('Copy HEX list', () => copy(hx.join(', ')), 'small'), btn('Copy CSS variables', () => copy(':root {\n' + hx.map((v, i) => `  --color-${i + 1}: ${v};`).join('\n') + '\n}'), 'small'), btn('Copy Tailwind', () => copy(`colors: {\n  brand: {\n${hx.map((v, i) => `    ${(i + 1) * 100}: '${v}',`).join('\n')}\n  }\n}`), 'small'), btn('Copy JSON', () => copy(JSON.stringify(hx)), 'small'), btn('Download PNG', png, 'small'), btn('Download .gpl', () => download('GIMP Palette\nName: ' + name + '\nColumns: ' + hx.length + '\n#\n' + cols.map((c, i) => `${String(c.r).padStart(3)} ${String(c.g).padStart(3)} ${String(c.b).padStart(3)}\t${hx[i]}`).join('\n') + '\n', name + '.gpl', 'text/plain'), 'small')); };
 
 function picker(root) {
@@ -59,14 +61,15 @@ function contrastTool(root) {
 }
 
 function imageTool(root, ctx, mode) {
-  const out = h('div', { class: 'stack' }); const stage = h('div', { class: 'img-stage' }); let img, cv, file;
+  const out = h('div', { class: 'stack' }); const stage = h('div', { class: 'img-stage' }); let img, file, pic;
   const opts = h('div', { class: 'row' }); const kN = range('Colours', { min: 2, max: 16, value: 6 });
   const kind = select([['protanopia', 'Protanopia (no red)'], ['deuteranopia', 'Deuteranopia (no green)'], ['tritanopia', 'Tritanopia (no blue)'], ['achromatopsia', 'Achromatopsia (no colour)']], 'deuteranopia'); const amt = range('Strength', { min: 10, max: 100, value: 100, unit: '%' }); const side = check('Side by side', true);
   const picked = [];
-  const run = () => { if (!img) return; const s = Math.min(1, (mode === 'blind' ? 1600 : 900) / Math.max(img.naturalWidth, img.naturalHeight)); const [c, x] = makeCanvas(img.naturalWidth * s, img.naturalHeight * s); x.drawImage(img, 0, 0, c.width, c.height); cv = c; const data = x.getImageData(0, 0, c.width, c.height);
-    if (mode === 'blind') { const d2 = new ImageData(new Uint8ClampedArray(data.data), c.width, c.height); K.simulateImageData(d2.data, kind.value, amt.value / 100); const [o, ox] = makeCanvas(c.width, c.height); ox.putImageData(d2, 0, 0); o.className = 'preview'; c.className = 'preview';
-      stage.replaceChildren(side.input.checked ? h('div', { class: 'cols' }, h('div', null, h('div', { class: 'lbl' }, 'Original'), c), h('div', null, h('div', { class: 'lbl' }, kind.selectedOptions[0].text), o)) : o);
-      out.replaceChildren(h('div', { class: 'row' }, btn('Download simulated PNG', async () => download(await toBlob(o), baseName(file.name) + '-' + kind.value + '.png'), 'primary'))); return; }
+  const step = () => ({ do: 'fx', list: [['cvd', { kind: kind.value, amount: amt.value / 100 }]] });
+  const blind = latest(async () => { const p = pic, label = kind.selectedOptions[0].text; let o; try { o = await p.look([step()], 1600); } catch (e) { return out.replaceChildren(err(e)); } if (p !== pic) return; const c = p.view; o.className = 'preview'; c.className = 'preview';
+      stage.replaceChildren(side.input.checked ? h('div', { class: 'cols' }, h('div', null, h('div', { class: 'lbl' }, 'Original'), c), h('div', null, h('div', { class: 'lbl' }, label), o)) : o);
+      out.replaceChildren(h('div', { class: 'row' }, btn('Download simulated PNG', async () => { try { download((await p.run([step()], { fmt: 'png' })).files[0].blob, baseName(file.name) + '-' + kind.value + '.png'); } catch (e) { toast(e.message, 'bad'); } }, 'primary'))); });
+  const run = () => { if (mode === 'blind') { if (pic) blind(); return; } if (!img) return; const c = img, x = c.getContext('2d', { willReadFrequently: true }), data = x.getImageData(0, 0, c.width, c.height);
     const pal = K.kmeans(data.data, kN.value, { step: Math.max(1, Math.floor(c.width * c.height / 60000)) });
     c.className = 'preview pickable'; stage.replaceChildren(c);
     if (mode === 'extract') c.onclick = e => { const r = c.getBoundingClientRect(); const px = x.getImageData(Math.floor((e.clientX - r.left) / r.width * c.width), Math.floor((e.clientY - r.top) / r.height * c.height), 1, 1).data; picked.unshift({ r: px[0], g: px[1], b: px[2], a: 1 }); picked.length = Math.min(picked.length, 12); drawOut(pal); };
@@ -78,7 +81,7 @@ function imageTool(root, ctx, mode) {
     h('div', { class: 'lbl' }, mode === 'extract' ? 'Main colours' : 'Palette'), h('div', { class: 'pal-big' }, pal.map(c => h('div', { style: { background: K.hex(c), color: K.textOn(c), flex: Math.max(.6, c.share * 6) } }, h('b', null, K.hex(c).toUpperCase()), h('span', null, `${Math.round(c.share * 100)}% · ${K.nameOf(c)}`)))),
     exportBar(pal, file ? baseName(file.name) + '-palette' : 'palette'),
     table(['Colour', 'HEX', 'RGB', 'HSL', 'Share'], pal.map(c => { const hs = K.rgb2hsl(c); return [h('span', { class: 'dot', style: { background: K.hex(c) } }), K.hex(c), `${c.r}, ${c.g}, ${c.b}`, `${Math.round(hs.h)}°, ${Math.round(hs.s)}%, ${Math.round(hs.l)}%`, Math.round(c.share * 100) + '%']; })));
-  const load = async f => { file = f; try { img = await loadImg(URL.createObjectURL(f)); run(); } catch (e) { out.replaceChildren(err('That image could not be opened.')); } };
+  const load = async f => { try { if (mode === 'blind') { const p = await Pic.open(f, { view: 1600 }); pic?.close(); pic = p; } else img = await fileToCanvas(f, { maxPx: 900 }); file = f; run(); } catch (e) { out.replaceChildren(err('That image could not be opened.')); } };
   if (mode === 'blind') { opts.append(field('Type', kind), amt, side); [kind, side.input].forEach(e => e.addEventListener('change', run)); amt.input.addEventListener('change', run); }
   else { opts.append(kN, btn('Shuffle again', run, 'small')); kN.input.addEventListener('change', run); }
   root.append(fileZone({ accept: 'image/*', label: 'Choose an image', sub: 'Or paste one. It stays on this device.', onFiles: fs => load(fs[0]) }), opts, stage, out);

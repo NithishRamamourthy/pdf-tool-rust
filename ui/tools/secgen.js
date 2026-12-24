@@ -1,5 +1,6 @@
 // Security generators: passwords, passphrases, keys, PINs, TOTP, key pairs and a token inspector.
 import { h, field, btn, select, check, input, num, textarea, table, statGrid, err, copy, download, toast, rand, hex, b64, utf8, debounce, BASE } from '../assets/js/ui.js';
+import { callMeta } from '../assets/js/native.js';
 import { qrMatrix } from './qr.js';
 
 const MODES = { password, passphrase, string: randString, secret, hexr, b64key, pin, token, totp, keypair, ssh, rsa };
@@ -22,7 +23,7 @@ function genForm(root, fields, make, note) {
   wrap.addEventListener('input', debounce(run, 60)); wrap.addEventListener('change', run);
   root.append(wrap, h('div', { class: 'row' }, btn('Generate again', run, 'primary')), out, note ? h('div', { class: 'note' }, note) : ''); run();
 }
-const NOTE = 'Made with your browser’s secure random generator (crypto.getRandomValues). Nothing is sent or stored.';
+const NOTE = 'Made on this computer with the system’s secure random numbers. Nothing is sent or stored.';
 
 // ---------- Password ----------
 function password(root, ctx) {
@@ -136,59 +137,29 @@ function totp(root) {
 }
 
 // ---------- Keys ----------
-const pem = (label, der) => `-----BEGIN ${label}-----\n${b64.enc(new Uint8Array(der)).match(/.{1,64}/g).join('\n')}\n-----END ${label}-----\n`;
-// Minimal DER for PKCS#1 RSA keys.
-const derLen = n => n < 128 ? [n] : n < 256 ? [0x81, n] : n < 65536 ? [0x82, n >> 8, n & 255] : [0x83, n >> 16, (n >> 8) & 255, n & 255];
-const derInt = b => { let i = 0; while (i < b.length - 1 && b[i] === 0) i++; b = b.subarray(i); if (b[0] & 0x80) b = new Uint8Array([0, ...b]); return new Uint8Array([2, ...derLen(b.length), ...b]); };
-const derSeq = parts => { const body = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { body.set(p, o); o += p.length; } return new Uint8Array([0x30, ...derLen(body.length), ...body]); };
-const jb = s => b64.dec(s);
-export function rsaPkcs1(jwk, priv) { return priv ? derSeq([derInt(new Uint8Array([0])), ...['n', 'e', 'd', 'p', 'q', 'dp', 'dq', 'qi'].map(k => derInt(jb(jwk[k])))]) : derSeq([derInt(jb(jwk.n)), derInt(jb(jwk.e))]); }
-// SSH wire format helpers.
-const u32 = n => new Uint8Array([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
-const sshStr = b => { if (typeof b === 'string') b = utf8.enc(b); return new Uint8Array([...u32(b.length), ...b]); };
-const sshMpint = b => { let i = 0; while (i < b.length - 1 && b[i] === 0) i++; b = b.subarray(i); if (b[0] & 0x80) b = new Uint8Array([0, ...b]); return sshStr(b); };
-const cat = (...a) => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
-async function fingerprint(blob) { return 'SHA256:' + b64.enc(new Uint8Array(await crypto.subtle.digest('SHA-256', blob))).replace(/=+$/, ''); }
-async function ed25519Ok() { try { await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']); return true; } catch (e) { return false; } }
-export async function makeSsh(type, comment = '', bitsN = 4096) {
-  if (type === 'ed25519') {
-    const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']); const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)); const pk8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey)); const seed = pk8.subarray(pk8.length - 32);
-    const pubBlob = cat(sshStr('ssh-ed25519'), sshStr(pub)); const chk = rand.bytes(4);
-    let priv = cat(chk, chk, sshStr('ssh-ed25519'), sshStr(pub), sshStr(cat(seed, pub)), sshStr(comment)); const pad = []; for (let i = 1; (priv.length + pad.length) % 8; i++) pad.push(i); priv = cat(priv, new Uint8Array(pad));
-    const file = cat(utf8.enc('openssh-key-v1\0'), sshStr('none'), sshStr('none'), sshStr(''), u32(1), sshStr(pubBlob), sshStr(priv));
-    return { pub: `ssh-ed25519 ${b64.enc(pubBlob)}${comment ? ' ' + comment : ''}`, priv: pem('OPENSSH PRIVATE KEY', file), fp: await fingerprint(pubBlob), name: 'id_ed25519' };
-  }
-  const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: bitsN, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey); const pubBlob = cat(sshStr('ssh-rsa'), sshMpint(jb(jwk.e)), sshMpint(jb(jwk.n)));
-  return { pub: `ssh-rsa ${b64.enc(pubBlob)}${comment ? ' ' + comment : ''}`, priv: pem('RSA PRIVATE KEY', rsaPkcs1(jwk, true)), fp: await fingerprint(pubBlob), name: 'id_rsa' };
-}
+// Made in Rust (crates/files/src/keys.rs), which also writes out every format.
 function keyOut(items, note) {
   return h('div', { class: 'stack' }, ...items.map(([label, text, file]) => h('div', { class: 'stack' }, h('div', { class: 'row center' }, h('b', null, label), btn('Copy', () => copy(text), 'small'), file ? btn('Download', () => download(text, file, 'text/plain'), 'small') : ''), h('pre', { class: 'mono wrap small out-pre' }, text))), note ? h('div', { class: 'note' }, note) : '');
 }
-const PRIV_NOTE = 'The private key was made in this browser and has not been sent anywhere. Keep it secret, and close this page when you have saved it.';
+const PRIV_NOTE = 'The private key was made on this computer and has not been sent anywhere. Keep it secret, and leave this tool when you have saved it.';
 function ssh(root) {
   const type = select([['ed25519', 'Ed25519 (recommended)'], ['rsa4096', 'RSA 4096'], ['rsa3072', 'RSA 3072'], ['rsa2048', 'RSA 2048']], 'ed25519'); const comment = input({ value: 'me@laptop', placeholder: 'Comment (usually you@machine)' }); const out = h('div');
-  const go = btn('Generate key pair', async () => { go.disabled = true; out.replaceChildren(h('div', { class: 'note' }, 'Generating…')); try { let t = type.value; if (t === 'ed25519' && !await ed25519Ok()) { toast('This browser cannot make Ed25519 keys, so RSA 4096 was used.', 'bad'); t = 'rsa4096'; } const k = await makeSsh(t === 'ed25519' ? 'ed25519' : 'rsa', comment.value.trim(), t === 'ed25519' ? 0 : +t.slice(3));
-    out.replaceChildren(statGrid([['Fingerprint', k.fp]]), keyOut([['Public key (' + k.name + '.pub)', k.pub + '\n', k.name + '.pub'], ['Private key (' + k.name + ')', k.priv, k.name]], PRIV_NOTE + ` On Windows, save both files in C:\\Users\\you\\.ssh\\. The private key has no passphrase; to add one, run: ssh-keygen -p -f ${k.name}`)); } catch (e) { out.replaceChildren(err(e)); } go.disabled = false; }, 'primary');
+  const go = btn('Generate key pair', async () => { go.disabled = true; out.replaceChildren(h('div', { class: 'note' }, 'Generating…')); try { const t = type.value; const k = await callMeta('files.ssh_key', { kind: t === 'ed25519' ? 'ed25519' : 'rsa', bits: +t.slice(3) || 0, comment: comment.value.trim() });
+    out.replaceChildren(statGrid([['Fingerprint', k.fingerprint]]), keyOut([['Public key (' + k.name + '.pub)', k.public + '\n', k.name + '.pub'], ['Private key (' + k.name + ')', k.private, k.name]], PRIV_NOTE + ` On Windows, save both files in C:\\Users\\you\\.ssh\\. The private key has no passphrase; to add one, run: ssh-keygen -p -f ${k.name}`)); } catch (e) { out.replaceChildren(err(e)); } go.disabled = false; }, 'primary');
   root.append(h('div', { class: 'row' }, field('Key type', type), field('Comment', comment), go), out);
 }
 function rsa(root) {
   const size = select([['2048', '2048 bits'], ['3072', '3072 bits'], ['4096', '4096 bits']], '2048'); const use = select([['RSASSA-PKCS1-v1_5', 'Signing (RS256)'], ['RSA-PSS', 'Signing (PS256)'], ['RSA-OAEP', 'Encryption (RSA-OAEP)']], 'RSASSA-PKCS1-v1_5'); const out = h('div');
   const go = btn('Generate RSA key pair', async () => { go.disabled = true; out.replaceChildren(h('div', { class: 'note' }, 'Generating… 4096-bit keys can take a few seconds.')); try {
-    const enc = use.value === 'RSA-OAEP'; const kp = await crypto.subtle.generateKey({ name: use.value, modulusLength: +size.value, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, enc ? ['encrypt', 'decrypt'] : ['sign', 'verify']);
-    const spki = await crypto.subtle.exportKey('spki', kp.publicKey), pk8 = await crypto.subtle.exportKey('pkcs8', kp.privateKey), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey), pjwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
-    out.replaceChildren(keyOut([['Public key (PEM, SPKI)', pem('PUBLIC KEY', spki), 'public.pem'], ['Private key (PEM, PKCS#8)', pem('PRIVATE KEY', pk8), 'private.pem'], ['Public key (PEM, PKCS#1)', pem('RSA PUBLIC KEY', rsaPkcs1(jwk, false)), 'public-pkcs1.pem'], ['Private key (PEM, PKCS#1)', pem('RSA PRIVATE KEY', rsaPkcs1(jwk, true)), 'private-pkcs1.pem'], ['Public key (JWK)', JSON.stringify(pjwk, null, 2), 'public.jwk.json'], ['Private key (JWK)', JSON.stringify(jwk, null, 2), 'private.jwk.json']], PRIV_NOTE));
+    const k = await callMeta('files.keypair', { kind: 'RSA', bits: +size.value, use: use.value });
+    out.replaceChildren(keyOut([['Public key (PEM, SPKI)', k.publicPem, 'public.pem'], ['Private key (PEM, PKCS#8)', k.privatePem, 'private.pem'], ['Public key (PEM, PKCS#1)', k.publicPkcs1, 'public-pkcs1.pem'], ['Private key (PEM, PKCS#1)', k.privatePkcs1, 'private-pkcs1.pem'], ['Public key (JWK)', JSON.stringify(k.publicJwk, null, 2), 'public.jwk.json'], ['Private key (JWK)', JSON.stringify(k.privateJwk, null, 2), 'private.jwk.json']], PRIV_NOTE));
   } catch (e) { out.replaceChildren(err(e)); } go.disabled = false; }, 'primary');
   root.append(h('div', { class: 'row' }, field('Key size', size), field('Use', use), go), out);
 }
 function keypair(root) {
   const algo = select([['P-256', 'ECDSA P-256 (ES256)'], ['P-384', 'ECDSA P-384 (ES384)'], ['P-521', 'ECDSA P-521 (ES512)'], ['ECDH-P-256', 'ECDH P-256 (key agreement)'], ['Ed25519', 'Ed25519 (EdDSA)'], ['X25519', 'X25519 (key agreement)'], ['RSA', 'RSA 2048 (RS256)']], 'P-256'); const out = h('div');
-  const go = btn('Generate key pair', async () => { go.disabled = true; try { const a = algo.value; let params, uses;
-    if (a.startsWith('P-')) { params = { name: 'ECDSA', namedCurve: a }; uses = ['sign', 'verify']; } else if (a === 'ECDH-P-256') { params = { name: 'ECDH', namedCurve: 'P-256' }; uses = ['deriveBits']; } else if (a === 'Ed25519') { params = { name: 'Ed25519' }; uses = ['sign', 'verify']; } else if (a === 'X25519') { params = { name: 'X25519' }; uses = ['deriveBits']; } else { params = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }; uses = ['sign', 'verify']; }
-    let kp; try { kp = await crypto.subtle.generateKey(params, true, uses); } catch (e) { throw new Error(`This browser cannot make ${a} keys. Try a recent Chrome, Edge or Firefox, or pick another type.`); }
-    const spki = await crypto.subtle.exportKey('spki', kp.publicKey), pk8 = await crypto.subtle.exportKey('pkcs8', kp.privateKey), pjwk = await crypto.subtle.exportKey('jwk', kp.publicKey), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
-    const fp = b64.url(new Uint8Array(await crypto.subtle.digest('SHA-256', spki)));
-    out.replaceChildren(statGrid([['Algorithm', algo.selectedOptions[0].textContent], ['Public key SHA-256', fp]]), keyOut([['Public key (PEM)', pem('PUBLIC KEY', spki), 'public.pem'], ['Private key (PEM, PKCS#8)', pem('PRIVATE KEY', pk8), 'private.pem'], ['Public key (JWK)', JSON.stringify(pjwk, null, 2), 'public.jwk.json'], ['Private key (JWK)', JSON.stringify(jwk, null, 2), 'private.jwk.json']], PRIV_NOTE));
+  const go = btn('Generate key pair', async () => { go.disabled = true; try { const k = await callMeta('files.keypair', { kind: algo.value, bits: 2048 });
+    out.replaceChildren(statGrid([['Algorithm', algo.selectedOptions[0].textContent], ['Public key SHA-256', k.fingerprint]]), keyOut([['Public key (PEM)', k.publicPem, 'public.pem'], ['Private key (PEM, PKCS#8)', k.privatePem, 'private.pem'], ['Public key (JWK)', JSON.stringify(k.publicJwk, null, 2), 'public.jwk.json'], ['Private key (JWK)', JSON.stringify(k.privateJwk, null, 2), 'private.jwk.json']], PRIV_NOTE));
   } catch (e) { out.replaceChildren(err(e)); } go.disabled = false; }, 'primary');
   root.append(h('div', { class: 'row' }, field('Algorithm', algo), go), out);
 }

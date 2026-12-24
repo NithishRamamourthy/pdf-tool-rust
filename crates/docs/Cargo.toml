@@ -8,3 +8,23 @@ og-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 lopdf = { workspace = true }
+image = { workspace = true }
+# writing text PDFs: fonts are cut down to the letters used and stay selectable
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
+rustybuzz = "0.20"
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
+# reading and writing documents
+scraper = { version = "0.29", default-features = false }
+ego-tree = "0.11"
+roxmltree = "0.21"
+comrak = { version = "1.4", default-features = false }
+csv = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rust_xlsxwriter = "0.107"
+encoding_rs = "0.8"
+base64 = "0.22"
+flate2 = "1"
+# pictures
+weezl = "0.1"
+fax = "0.2"
+jpeg-encoder = "0.7"

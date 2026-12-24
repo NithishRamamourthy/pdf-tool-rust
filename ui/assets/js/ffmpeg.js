@@ -1,33 +1,27 @@
-// ffmpeg.wasm helper: one shared instance, loaded on first use from the vendored files.
-import { BASE } from './ui.js';
-let ffP = null, busy = Promise.resolve(); const logs = [];
-export function loadFF() {
-  return ffP ||= (async () => {
-    const { FFmpeg } = await import(BASE + 'vendor/ffmpeg/ffmpeg/classes.js');
-    const ff = new FFmpeg(); ff.on('log', ({ message }) => { logs.push(message); if (logs.length > 400) logs.shift(); });
-    await ff.load({ coreURL: BASE + 'vendor/ffmpeg/ffmpeg-core.js', wasmURL: BASE + 'vendor/ffmpeg/ffmpeg-core.wasm' });
-    return ff;
-  })().catch(e => { ffP = null; throw e; });
+// Audio and video jobs: the ffmpeg program beside the app does the work, started and checked by Rust (crates/media).
+import { call, callMeta } from './native.js';
+import { h, btn, progressBar } from './ui.js';
+
+/**
+ * Run one ffmpeg command. inputs: { name: File|Blob }, used under that name in args. outputs: a name, or a list of names.
+ * opts: { onProgress(fraction, text), signal, expect: seconds the result should last, passes: 2 to meet a bit rate closely }
+ * Resolves to a Blob (or { name: Blob } for a list) with .short set when much less came out than the file promised.
+ */
+export async function ffrun(args, inputs, outputs, { onProgress, signal, expect, passes } = {}) {
+  const many = Array.isArray(outputs); const r = await call('media.ffmpeg', { args, outputs: [].concat(outputs), expect: expect > 0 && isFinite(expect) ? expect : null, passes: passes || 1 }, Object.entries(inputs).map(([name, data]) => ({ name, data })), { onProgress, signal });
+  const res = Object.fromEntries(r.files.map(f => [f.name, Object.assign(f.blob, { short: !!r.meta.short })])); return many ? res : res[outputs];
 }
-const toBytes = async d => d instanceof Uint8Array ? d.slice() : new Uint8Array(await (d instanceof Blob ? d.arrayBuffer() : d));
-// Run one ffmpeg command. inputs: { name: File|Blob|Uint8Array }. outputs: list of names to read back (or a single name).
-export function ffrun(args, inputs, outputs, onProgress) {
-  const job = busy.then(async () => {
-    const ff = await loadFF(); logs.length = 0;
-    const prog = ({ progress }) => onProgress && onProgress(Math.max(0, Math.min(1, progress)));
-    ff.on('progress', prog);
-    try {
-      for (const [n, d] of Object.entries(inputs)) await ff.writeFile(n, await toBytes(d));
-      const rc = await ff.exec(args);
-      const names = Array.isArray(outputs) ? outputs : [outputs]; const res = {};
-      for (const n of names) { try { res[n] = await ff.readFile(n); } catch (e) { } }
-      if (rc !== 0 && !Object.values(res).some(x => x?.length)) throw new Error('ffmpeg could not process this file.\n' + logs.slice(-6).join('\n'));
-      for (const n of [...Object.keys(inputs), ...names]) { try { await ff.deleteFile(n); } catch (e) { } }
-      return Array.isArray(outputs) ? res : res[outputs];
-    } finally { ff.off('progress', prog); }
-  });
-  busy = job.catch(() => { }); return job;
+const END = 8 * 1024 * 1024;
+/** What is in a file: { duration, w, h (as shown), video, audio, container, kbps, tags, streams, log }. For a big file only its start and end are read. */
+export async function probe(f, opts) {
+  if (f.size > 3 * END) try { const at = f.size - END; const m = await callMeta('media.probe', { size: f.size, offsets: [0, at] }, [{ name: f.name, data: f.slice(0, END) }, f.slice(at)], opts); if (m.duration && (m.w || m.audio)) return m; } catch (e) { if (e.code === 'no_ffmpeg' || e.code === 'cancelled') throw e; }
+  return callMeta('media.probe', {}, [f], opts);
 }
-// List files ffmpeg wrote matching a prefix (for frame sequences), read and delete them.
-export async function ffcollect(prefix) { const ff = await loadFF(); const list = (await ff.listDir('/')).filter(e => !e.isDir && e.name.startsWith(prefix)).map(e => e.name).sort(); const out = []; for (const n of list) { out.push({ name: n, data: await ff.readFile(n) }); await ff.deleteFile(n); } return out; }
-export const ffLog = () => logs.join('\n');
+/** A "Working…" row with a bar and a Cancel button. Pass job.opts to call() or ffrun(). Leaving the screen cancels the work. */
+export function job(root, text = 'Working…') {
+  const ac = new AbortController(); const bar = progressBar(); const label = h('span', null, text); const stop = btn('Cancel', () => { stop.disabled = true; label.textContent = 'Stopping…'; ac.abort(); }, 'small ghost');
+  const gone = setInterval(() => { if (!root.isConnected) { clearInterval(gone); ac.abort(); } }, 500);
+  return { el: h('div', { class: 'stack' }, h('div', { class: 'row center note' }, h('span', { class: 'spin' }), label, stop), bar), end: () => clearInterval(gone),
+    opts: { signal: ac.signal, onProgress: (p, msg) => { if (ac.signal.aborted) return; bar.set(p); label.textContent = text + (p > 0 ? ` ${Math.round(p * 100)}%` : '') + (msg ? ` · ${msg}` : ''); } } };
+}
+export const CUT_SHORT = 'The result is shorter than the file says it should be, so the file is probably damaged or was cut off.';

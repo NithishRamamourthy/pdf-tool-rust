@@ -1,0 +1,54 @@
+//! Runs every operation on the sample files and checks the results with outside programs where they are installed.
+use crate::*;
+use std::process::Command;
+
+fn fx(n: &str) -> Vec<u8> { let d = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/"); std::fs::read(format!("{d}fb/fixtures/{n}")).or_else(|_| std::fs::read(format!("{d}og/fixtures/{n}"))).unwrap_or_else(|_| panic!("{n}")) }
+fn run(op: &str, p: Value, files: Vec<(&str, Vec<u8>)>) -> Result<Reply> { let f = OPS.iter().find(|o| o.0 == op).unwrap().1; f(&Ctx::test(), p, files.into_iter().map(|(n, d)| Input::mem(n, d)).collect()) }
+fn out(r: Result<Reply>) -> Vec<u8> { match r.unwrap().files.remove(0).data { Data::Mem(v) => v, Data::File(p) => std::fs::read(p).unwrap() } }
+fn doc(kind: &str, name: &str, data: Vec<u8>) -> Vec<u8> { let b = out(run("docs.to_pdf", json!({ "kind": kind, "size": "A4", "margin": 18, "fontSize": 11, "family": "sans", "pageNumbers": true, "keep": true, "title": "Test" }), vec![(name, data)])); check(&b); b }
+fn temp(b: &[u8], ext: &str) -> std::path::PathBuf { let p = Ctx::test().temp_file(ext); std::fs::write(&p, b).unwrap(); p }
+/// qpdf finds nothing wrong with it (skipped where qpdf is not installed).
+fn check(b: &[u8]) { let p = temp(b, "pdf"); if let Ok(o) = Command::new("qpdf").arg("--check").arg(&p).output() { assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)); } let _ = std::fs::remove_file(p); }
+fn words(b: &[u8]) -> Option<String> { let p = temp(b, "pdf"); let o = Command::new("pdftotext").arg("-layout").arg(&p).arg("-").output().ok()?; let _ = std::fs::remove_file(p); Some(String::from_utf8_lossy(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" ")) }
+fn has(b: &[u8], want: &[&str]) { if let Some(t) = words(b) { for w in want { assert!(t.contains(w), "no \"{w}\" in {t}"); } } }
+fn pages(b: &[u8]) -> Vec<(f32, f32)> { let d = lopdf::Document::load_mem(b).unwrap(); d.page_iter().map(|p| { let a = d.get_dictionary(p).unwrap().get(b"MediaBox").unwrap().as_array().unwrap().iter().map(|v| v.as_float().unwrap() as f32).collect::<Vec<_>>(); (a[2] - a[0], a[3] - a[1]) }).collect() }
+
+#[test] fn documents() {
+    has(&doc("markdown", "n.md", fx("notes.md")), &["Notes", "Section two", "bold"]); has(&doc("html", "p.html", fx("page.html")), &["Hello page", "• One", "• Two"]); has(&doc("word", "d.docx", fx("doc.docx")), &["Word Report", "Item one", "Item two"]);
+    has(&doc("csv", "data.csv", fx("data.csv")), &["Ana Silva", "92.5", "2024-01-15"]); has(&doc("text", "a.txt", fx("a.txt")), &["hello world", "second line"]);
+    let e = doc("ebook", "b.epub", fx("book.epub")); has(&e, &["Chapter One", "ninety steps", "rain"]); let r = run("docs.to_pdf", json!({ "kind": "ebook", "cover": false }), vec![("b.epub", fx("book.epub"))]).unwrap(); assert_eq!(r.meta["title"], "The Lighthouse Keeper"); has(&doc("ebook", "b.mobi", fx("book.mobi")), &["Harbour Notes", "six in the morning", "Second part"]);
+}
+#[test] fn word_tables_stay_tables() { // the old reader put every cell's words above an empty table
+    let b = doc("word", "d.docx", fx("doc.docx")); has(&b, &["A B 1 2"]); }
+#[test] fn right_to_left_and_wide_text() { let b = doc("html", "x.html", "<p>שלום עולם 12</p><p>Grüße, €5 – ₹10 × 3 ≥ π</p><pre>a\tb</pre>".into()); has(&b, &["€5 – ₹10 × 3 ≥ π", "a b"]); }
+#[test] fn long_rows_run_over_pages() { let cell = "word ".repeat(4000); let b = doc("html", "x.html", format!("<table><tr><th>H1</th><th>H2</th></tr><tr><td>{cell}END</td><td>side</td></tr><tr><td>last</td><td>row</td></tr></table>").into_bytes()); assert!(pages(&b).len() > 3); if let Some(t) = words(&b) { assert_eq!(t.matches("word").count(), 4000); assert!(t.matches("H2").count() > 2, "heading row repeats"); assert!(t.contains("END") && t.contains("last row")); } }
+#[test] fn links_and_bookmarks() { let b = doc("markdown", "x.md", b"# One\n\n[go](#two) [web](https://example.com/a b)\n\n# Two\n\ntext [mail](mailto:a@b.c)".to_vec()); let d = lopdf::Document::load_mem(&b).unwrap(); let kinds: Vec<bool> = d.objects.values().filter_map(|o| o.as_dict().ok()).filter(|x| x.get(b"Subtype").and_then(|s| s.as_name()).is_ok_and(|s| s == b"Link")).map(|x| x.has(b"Dest")).collect(); assert!(kinds.contains(&true) && kinds.contains(&false), "{kinds:?}"); assert!(d.catalog().unwrap().has(b"Outlines")); }
+#[test] fn pictures() {
+    let p = |v: Value, f: Vec<(&str, Vec<u8>)>| { let b = out(run("docs.images_to_pdf", v, f)); check(&b); b }; let b = p(json!({ "size": "fit", "margin": 0 }), vec![("photo.png", fx("photo.png")), ("photo2.png", fx("photo2.png"))]); assert_eq!(pages(&b), vec![(480.0, 360.0), (240.0, 180.0)]);
+    let jpg = fx("photo.jpg"); let b = p(json!({ "size": "A4", "orient": "auto", "margin": 10, "fit": "cover" }), vec![("photo.jpg", jpg.clone())]); assert!(b.windows(jpg.len()).any(|w| w == jpg), "JPEG data is kept as it is"); assert!(pages(&b)[0].0 > pages(&b)[0].1, "landscape for a wide picture");
+    p(json!({ "size": "A4" }), vec![("a.webp", fx("photo.webp")), ("a.bmp", fx("photo.bmp")), ("a.gif", fx("anim.gif")), ("a.png", fx("signature.png")), ("a.tif", fx("pages.tif"))]); let e = run("docs.images_to_pdf", json!({}), vec![("x.avif", fx("photo.avif"))]).err().unwrap(); assert_eq!(e.code, Some("undecodable")); assert!(e.msg.starts_with("x.avif"));
+}
+#[test] fn tiff_both_ways() {
+    let b = out(run("docs.tiff_to_pdf", json!({ "size": "fit", "margin": 0, "enc": "auto" }), vec![("pages.tif", fx("pages.tif")), ("fax.tif", fx("fax.tif"))])); check(&b); assert_eq!(pages(&b).len(), 3); let (w, _) = pages(&b)[2]; assert!((w - 850.0 * 72.0 / 200.0).abs() < 1.0);
+    for (mode, comp) in [("rgb", true), ("gray", true), ("bw", true), ("g4", true), ("rgb", false), ("bw", false)] { let t = out(run("docs.pages_to_tiff", json!({ "mode": mode, "dpi": "150", "compress": comp, "name": "x" }), vec![("1.png", fx("photo.png")), ("2.png", fx("photo2.png"))])); let r = tiffio::Tiff::open(&t).unwrap(); assert_eq!(r.len(), 2); let g = r.page(0).unwrap(); assert_eq!((g.w, g.h, g.dpi.0), (640, 480, 150.0)); let src = tiffio::on_white(pics::decode(&fx("photo.png")).unwrap().0); match g.px { tiffio::Pixels::Full(im) if mode == "rgb" => assert!(im.into_rgb8() == src), tiffio::Pixels::Full(im) => assert!(im.into_luma8() == tiffio::gray(&src)), tiffio::Pixels::Bits(d) => assert!(d == tiffio::threshold(&tiffio::gray(&src), 160), "{mode}") } }
+}
+#[test] fn colours_and_pages() {
+    let pdf = fx("report.pdf"); let b = out(run("docs.recolour", json!({ "mode": "invert", "pages": [1, 3] }), vec![("r.pdf", pdf.clone())])); check(&b); has(&b, &["Quarterly Report", "PELICAN"]); let pic = fx("photo.jpg"); let b = out(run("docs.recolour", json!({ "mode": "sepia", "pages": [2] }), vec![("r.pdf", pdf.clone()), ("p.jpg", pic.clone())])); check(&b); has(&b, &["Appendix"]);
+    let z = out(run("docs.pages_zip", json!({ "name": "r", "pages": [1, 2, 3], "ext": "jpg", "texts": ["a", "b", "c"] }), vec![("1", pic.clone()), ("2", pic.clone()), ("3", pic), ("r.pdf", pdf)])); let mut z = pack::Pack::open(z, "a ZIP").unwrap(); let one = z.get("pdf/r-page3.pdf").unwrap(); check(&one); assert_eq!(pages(&one).len(), 1); has(&one, &["PELICAN"]); assert_eq!(z.text("text/r-page2.txt").unwrap(), "b");
+    assert_eq!(run("docs.recolour", json!({ "mode": "invert", "pages": [1] }), vec![("l.pdf", fx("locked.pdf"))]).err().unwrap().code, Some("password"));
+}
+#[test] fn office_files_read_back() {
+    let run_ = |t: &str| json!({ "text": t, "bold": true, "size": 12.5 }); let d = out(run("docs.build_docx", json!({ "title": "A & B", "blocks": [{ "type": "p", "style": "Heading1", "runs": [run_("Head <1>")] }, { "type": "pagebreak" }, { "type": "p", "runs": [run_("Body\u{1} text"), { "br": true }, run_("next")] }, { "type": "img", "i": 0, "w": 100, "h": 75 }] }), vec![("p", fx("photo.jpg"))]));
+    let (b, title, missed) = docx::read(d).unwrap(); assert_eq!((title.as_str(), missed), ("A & B", 0)); let text = format!("{b:?}"); assert!(text.contains("Head <1>") && text.contains("Body text") && text.contains("PageBreak") && text.contains("Img"));
+    let x = out(run("docs.build_xlsx", json!({ "numbers": true, "sheets": [{ "name": "Page 1", "rows": [["Name", "Total"], ["A", "1,200"], ["B", "12.5%"], ["C", "00123"]] }] }), vec![])); let mut z = pack::Pack::open(x, "x").unwrap(); let s = z.text("xl/worksheets/sheet1.xml").unwrap(); assert!(s.contains("<v>1200</v>") && s.contains("<v>0.125</v>"), "{s}"); assert!(z.text("xl/sharedStrings.xml").unwrap().contains("00123"));
+    let c = out(run("docs.build_csv", json!({ "sep": ",", "sheets": [{ "name": "a", "rows": [["x", "1,2"], ["q\"", ""]] }] }), vec![])); assert_eq!(String::from_utf8(c).unwrap(), "\u{feff}x,\"1,2\"\r\n\"q\"\"\",");
+    let e = out(run("docs.build_epub", json!({ "title": "T & T", "cover": 0, "chapters": [{ "title": "One", "blocks": [{ "type": "p", "level": 1, "runs": [run_("Start")] }, { "type": "p", "runs": [run_("x < y")] }, { "type": "img", "i": 0 }] }] }), vec![("p", fx("photo.jpg"))])); let b = ebook::epub(e, true).unwrap(); assert_eq!(b.title, "T & T"); assert!(format!("{:?}", b.blocks).contains("x < y"));
+    out(run("docs.build_pptx", json!({ "width": 100, "height": 50, "slides": [[{ "type": "pic", "i": 0, "x": 0, "y": 0, "w": 100, "h": 50 }, { "type": "text", "x": 1, "y": 1, "w": 50, "h": 10, "paras": [{ "runs": [run_("a&b")] }] }]] }), vec![("p", fx("photo.jpg"))]));
+}
+/// Damaged files must end in an error or a result, never a crash.
+#[test] fn damaged_files_never_crash() {
+    let mut seed = 0x2545f4914f6cdd1du64; let mut rnd = move || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed as usize }; let one = json!({ "mode": "invert", "pages": [1, 2] }); let px = json!({ "size": "A4", "enc": "auto" }); let k = |k: &str| json!({ "kind": k });
+    for (op, p, f) in [("docs.to_pdf", k("word"), "doc.docx"), ("docs.to_pdf", k("ebook"), "book.epub"), ("docs.to_pdf", k("ebook"), "book.mobi"), ("docs.to_pdf", k("csv"), "data.csv"), ("docs.to_pdf", k("html"), "page.html"), ("docs.tiff_to_pdf", px.clone(), "pages.tif"), ("docs.tiff_to_pdf", px.clone(), "fax.tif"), ("docs.images_to_pdf", px.clone(), "photo.jpg"), ("docs.images_to_pdf", px.clone(), "photo.png"), ("docs.images_to_pdf", px.clone(), "photo.webp"), ("docs.images_to_pdf", px, "anim.gif"), ("docs.recolour", one, "doc.pdf")] {
+        let src = fx(f); let tries = std::env::var("TRIES").ok().and_then(|v| v.parse().ok()).unwrap_or(40); for i in 0..tries { let mut b = src.clone(); if i < 8 { b.truncate(src.len() * i / 8); } else { for _ in 0..1 + (i / 4) % 12 { let n = b.len(); b[rnd() % n] = rnd() as u8; } } let (op, p) = (op.to_string(), p.clone()); let r = std::panic::catch_unwind(move || run(&op, p, vec![(f, b)]).map(|_| ()).map_err(|e| e.msg)); if let Ok(Err(m)) = &r { assert!(!m.trim().is_empty()); } assert!(r.is_ok(), "{f} crashed on try {i}"); }
+    }
+}

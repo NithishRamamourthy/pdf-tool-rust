@@ -1,5 +1,6 @@
 // Shared helpers for CSV/table tools: input panel, parsing, column typing, rendering.
 import { h, field, textarea, btn, fileZone, lib, download, toast, debounce, select, input } from '../assets/js/ui.js';
+import { callBlob } from '../assets/js/native.js';
 
 export const SAMPLE_CSV = `order_id,date,customer,city,product,qty,unit_price,status
 1001,2026-01-04,Ana Silva,Sydney,Desk Lamp,2,49.50,shipped
@@ -33,6 +34,7 @@ export function colType(vals) {
   if (f.every(isDate)) return 'date';
   return 'text';
 }
+// Spreadsheets are read with SheetJS because it gives each cell as Excel shows it (dates, currency, percentages), which the Rust readers do not. Writing is done in Rust.
 /** Input panel: paste or open a CSV/TSV/XLSX file. onData({header, rows, name}) */
 export function csvInput(onData, { sample = SAMPLE_CSV, label = 'Data (CSV, TSV, or paste from a spreadsheet)', excel = true } = {}) {
   const ta = textarea({ value: sample, class: 'mono' }); ta.style.minHeight = '150px';
@@ -61,7 +63,7 @@ export function exportBar(get, name = 'data') {
   return h('div', { class: 'row' },
     btn('Download CSV', async () => { const { header, rows } = get(); download(await toCSV(header, rows), name + '.csv', 'text/csv'); }, 'small'),
     btn('Download JSON', () => { const { header, rows } = get(); download(JSON.stringify(rows.map(r => Object.fromEntries(header.map((k, i) => [k, r[i] ?? '']))), null, 2), name + '.json', 'application/json'); }, 'small'),
-    btn('Download Excel', async () => { const { header, rows } = get(); const X = await lib.xlsx(); const ws = X.utils.aoa_to_sheet([header, ...rows.map(r => r.map(v => isNum(v) ? toNum(v) : v))]); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Sheet1'); download(new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })]), name + '.xlsx'); }, 'small'));
+    btn('Download Excel', async () => { const { header, rows } = get(); try { download(await callBlob('files.xlsx', {}, [{ name: '', data: JSON.stringify([{ name: 'Sheet1', rows: [header, ...rows.map(r => r.map(v => isNum(v) ? toNum(v) : v))] }]) }]), name + '.xlsx'); } catch (e) { toast(e.message, 'bad'); } }, 'small'));
 }
 export function dataTable(header, rows, { limit = 200, highlight, editable, onEdit, onSort } = {}) {
   const t = h('table', { class: 'tbl' });

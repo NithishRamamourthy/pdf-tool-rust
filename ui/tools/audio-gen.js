@@ -1,11 +1,9 @@
-// Web Audio: tone generator, noise generator, metronome. cfg.mode: tone | noise | metronome
-import { h, btn, field, select, range, num, download, check } from '../assets/js/ui.js';
+// Tone generator, noise generator, metronome. cfg.mode: tone | noise | metronome. They play here; Rust writes the WAV files.
+import { h, btn, field, select, range, num, check } from '../assets/js/ui.js';
+import { saveSound } from './audio.js';
 
 let ac; const ctx = () => (ac ||= new AudioContext());
-export function wavBlob(chans, rate) { const n = chans[0].length, c = chans.length, buf = new ArrayBuffer(44 + n * c * 2), v = new DataView(buf); const w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + n * c * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, c, true); v.setUint32(24, rate, true); v.setUint32(28, rate * c * 2, true); v.setUint16(32, c * 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * c * 2, true);
-  let o = 44; for (let i = 0; i < n; i++) for (let k = 0; k < c; k++) { const s = Math.max(-1, Math.min(1, chans[k][i])); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2; } return new Blob([buf], { type: 'audio/wav' }); }
-export function noiseData(kind, n) { const d = new Float32Array(n); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+function noiseData(kind, n) { const d = new Float32Array(n); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
   for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1;
     if (kind === 'white') d[i] = w * .5;
     else if (kind === 'pink') { b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852; b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898; d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926; }
@@ -22,7 +20,7 @@ function tone(root) {
   freq.addEventListener('input', () => { slide.value = +freq.value; upd(); }); slide.input.addEventListener('input', () => { freq.value = slide.value; upd(); }); wave.addEventListener('change', upd); vol.input.addEventListener('input', upd);
   const play = btn('Play', () => { if (osc) { gain.gain.setTargetAtTime(0, ctx().currentTime, .02); osc.stop(ctx().currentTime + .1); osc = null; play.textContent = 'Play'; return; } const a = ctx(); a.resume(); osc = a.createOscillator(); gain = a.createGain(); gain.gain.value = 0; osc.connect(gain).connect(a.destination); osc.start(); play.textContent = 'Stop'; upd(); const stopIfGone = () => { if (!root.isConnected && osc) { osc.stop(); osc = null; } else if (osc) setTimeout(stopIfGone, 500); }; stopIfGone(); }, 'primary');
   const presets = h('div', { class: 'row' }, [['A4 440', 440], ['Middle C', 261.63], ['50 Hz hum', 50], ['1 kHz test', 1000], ['10 kHz', 10000], ['15 kHz', 15000], ['Low 30 Hz', 30]].map(([l, f]) => btn(l, () => { freq.value = f; slide.value = f; upd(); }, 'small')));
-  const save = btn('Download WAV', () => { const r = 44100, n = Math.round(r * (+dur.value || 2)), d = new Float32Array(n), f = +freq.value, a = vol.value / 100 * .8; for (let i = 0; i < n; i++) { const p = (i * f / r) % 1; const s = wave.value === 'sine' ? Math.sin(2 * Math.PI * p) : wave.value === 'square' ? (p < .5 ? 1 : -1) : wave.value === 'sawtooth' ? 2 * p - 1 : 1 - 4 * Math.abs(p - .5); const env = Math.min(1, i / 441, (n - i) / 441); d[i] = s * a * env; } download(wavBlob([d], r), `tone-${f}Hz.wav`); });
+  const save = btn('Download WAV', () => saveSound({ kind: 'tone', freq: +freq.value, wave: wave.value, volume: vol.value / 100, seconds: +dur.value || 2 }, `tone-${+freq.value}Hz.wav`));
   root.append(h('div', { class: 'row' }, field('Frequency (Hz)', freq), field('Wave', wave)), slide, vol, presets, note, h('div', { class: 'row' }, play, field('WAV length (s)', dur), save), h('div', { class: 'note' }, 'Start with a low volume. High frequencies and square waves can be loud and harsh.'));
   upd();
 }
@@ -35,7 +33,7 @@ function noise(root) {
   const play = btn('Play', () => src ? stop() : start(), 'primary');
   kind.addEventListener('change', () => { if (src) { stop(); setTimeout(start, 250); } }); vol.input.addEventListener('input', () => gain && gain.gain.setTargetAtTime(vol.value / 100, ctx().currentTime, .05));
   const dur = num(30, { min: 1, max: 600 });
-  root.append(h('div', { class: 'row' }, field('Colour of noise', kind), field('Stop after', timer)), vol, h('div', { class: 'row' }, play, field('WAV length (s)', dur), btn('Download WAV', () => { const r = 44100; download(wavBlob([noiseData(kind.value, r * (+dur.value || 30)).map(x => x * vol.value / 100)], r), `${kind.value}-noise.wav`); })),
+  root.append(h('div', { class: 'row' }, field('Colour of noise', kind), field('Stop after', timer)), vol, h('div', { class: 'row' }, play, field('WAV length (s)', dur), btn('Download WAV', () => saveSound({ kind: 'noise', color: kind.value, volume: vol.value / 100, seconds: +dur.value || 30 }, `${kind.value}-noise.wav`))),
     h('div', { class: 'note' }, 'White noise is even across all frequencies. Pink is softer at the top and often used for sleep or focus. Brown is deeper, like a waterfall.'));
 }
 

@@ -1,16 +1,11 @@
 // Image to ICO (cfg.mode 'ico') and app icon sets for iOS, Android, Windows, macOS and web apps (cfg.mode 'app').
-import { h, btn, makeCanvas, download, zipBlob, toast, fileTool, toBlob, fileZone } from '../assets/js/ui.js';
+import { h, btn, download, toast, fileTool, fileZone, err, spinner } from '../assets/js/ui.js';
 import { controls } from './_controls.js';
 import { fileToCanvas } from '../assets/js/imgio.js';
-import { makeIco } from './favicon.js';
+import { Pic, input, latest, ncall } from '../assets/js/imgnative.js';
 
-export function square(src, size, { pad = 0, bg = null, radius = 0, fit = 'contain' } = {}) {
-  const [c, x] = makeCanvas(size, size); if (radius) { x.beginPath(); x.roundRect(0, 0, size, size, size * radius / 100); x.clip(); } if (bg) { x.fillStyle = bg; x.fillRect(0, 0, size, size); }
-  const inner = size * (1 - pad / 50); const k = fit === 'cover' ? Math.max(inner / src.width, inner / src.height) : Math.min(inner / src.width, inner / src.height); const w = src.width * k, hh = src.height * k; x.imageSmoothingQuality = 'high';
-  // step down in halves for crisp small icons
-  let cur = src; while (cur.width / 2 > w * 1.2) { const [t, tx] = makeCanvas(Math.round(cur.width / 2), Math.round(cur.height / 2)); tx.imageSmoothingQuality = 'high'; tx.drawImage(cur, 0, 0, t.width, t.height); cur = t; }
-  x.drawImage(cur, (size - w) / 2, (size - hh) / 2, w, hh); return c;
-}
+// A drawing (SVG) is made big enough for the largest icon first.
+const source = async f => { if (!/svg/.test(f.type) && !/\.svg$/i.test(f.name)) return input(f); return input(await fileToCanvas(f, { minPx: 1024 })); };
 
 export const SETS = {
   ios: { label: 'iPhone and iPad', items: [[1024, 'ios/AppIcon-1024.png'], [180, 'ios/AppIcon-60@3x.png'], [120, 'ios/AppIcon-60@2x.png'], [167, 'ios/AppIcon-83.5@2x.png'], [152, 'ios/AppIcon-76@2x.png'], [76, 'ios/AppIcon-76.png'], [87, 'ios/AppIcon-29@3x.png'], [58, 'ios/AppIcon-29@2x.png'], [80, 'ios/AppIcon-40@2x.png'], [120, 'ios/AppIcon-40@3x.png'], [40, 'ios/AppIcon-20@2x.png'], [60, 'ios/AppIcon-20@3x.png']], opaque: true },
@@ -23,22 +18,25 @@ const iosContents = () => JSON.stringify({ images: SETS.ios.items.slice(1).map((
 
 function icoMode(root, ctx) {
   const s = {}; const ctl = controls([{ key: 'sizes', type: 'select', label: 'Sizes inside', options: [['16,32,48', '16, 32, 48 (favicon)'], ['16,24,32,48,64,128,256', 'All, up to 256 (Windows app)'], ['256', '256 only'], ['32', '32 only']], value: '16,32,48' }, { key: 'fit', type: 'select', label: 'Non-square images', options: [['contain', 'Fit inside (transparent edges)'], ['cover', 'Crop to fill']], value: 'contain' }], s);
-  fileTool(root, ctx, { accept: 'image/*', multiple: true, label: 'Choose images', controls: ctl, runLabel: 'Make ICO', zipName: 'icons.zip', async process(f) { const c = await fileToCanvas(f); const blob = await makeIco(s.sizes.split(',').map(n => square(c, +n, { fit: s.fit }))); return { name: f.name.replace(/\.[^.]+$/, '') + '.ico', blob }; } });
+  fileTool(root, ctx, { accept: 'image/*', multiple: true, label: 'Choose images', controls: ctl, runLabel: 'Make ICO', zipName: 'icons.zip', async process(f) { const name = f.name.replace(/\.[^.]+$/, '') + '.ico'; const r = await ncall('img.icons', { files: [{ name, icons: s.sizes.split(',').map(n => ({ size: +n, fit: s.fit })) }] }, [await source(f)]); return { name, blob: r.files[0].blob }; } });
 }
 
 function appMode(root, ctx) {
   let img = null; const s = {}; const prev = h('div', { class: 'row', style: { alignItems: 'flex-end', gap: '18px', flexWrap: 'wrap' } });
   const ctl = controls([{ key: 'ios', type: 'check', label: 'iPhone and iPad', value: true }, { key: 'android', type: 'check', label: 'Android', value: true }, { key: 'pwa', type: 'check', label: 'Web app', value: true }, { key: 'windows', type: 'check', label: 'Windows', value: false }, { key: 'macos', type: 'check', label: 'macOS', value: false }, { type: 'break' }, { key: 'pad', type: 'range', label: 'Padding', min: 0, max: 25, value: 8, unit: '%' }, { key: 'bg', type: 'color', label: 'Background', value: '#ffffff' }, { key: 'transparent', type: 'check', label: 'Transparent background where allowed', value: false }], s, () => draw());
-  const draw = () => { if (!img) return prev.replaceChildren(h('div', { class: 'note' }, 'Add a square image, ideally 1024 × 1024 or larger.')); const bg = s.transparent ? null : s.bg;
-    prev.replaceChildren(...[['iOS', square(img, 120, { pad: s.pad, bg: s.bg, radius: 22.5 })], ['Android', (() => { const c = square(img, 120, { pad: s.pad + 4, bg: s.bg }); const [o, x] = makeCanvas(120, 120); x.beginPath(); x.arc(60, 60, 60, 0, Math.PI * 2); x.clip(); x.drawImage(c, 0, 0); return o; })()], ['macOS', (() => { const [o, x] = makeCanvas(120, 120); x.drawImage(square(img, 100, { pad: s.pad, bg: s.bg, radius: 22 }), 10, 10); return o; })()], ['Web', square(img, 64, { pad: s.pad, bg })], ['Tab', square(img, 32, { pad: 0, bg })]].map(([l, c]) => h('div', { style: { textAlign: 'center' } }, c, h('div', { class: 'note' }, l)))); };
-  const zone = fileZone({ accept: 'image/*', label: 'Choose your icon image', sub: 'A square image of 1024 × 1024 or more works best.', onFiles: async ([f]) => { img = await fileToCanvas(f); if (img.width < 512) toast('This image is small, so the large icons will look soft.', 'bad'); draw(); } });
-  const make = async () => { if (!img) return toast('Add an image first.', 'bad'); const ent = []; for (const k of Object.keys(SETS)) { if (!s[k]) continue; const set = SETS[k];
-      for (const [sz, n] of set.items) ent.push({ name: n, data: await toBlob(square(img, sz, { pad: s.pad, bg: set.opaque || !s.transparent ? s.bg : null, radius: 0 })) });
-      if (k === 'ios') ent.push({ name: 'ios/Contents.json', data: iosContents() }); if (set.ico) ent.push({ name: 'windows/app.ico', data: await makeIco(set.ico.map(z => square(img, z, { pad: s.pad, bg: s.transparent ? null : s.bg }))) });
-      if (k === 'android') { for (const [sz, n] of set.items.slice(0, 5)) { const c = square(img, sz, { pad: s.pad + 4, bg: s.bg }); const [o, x] = makeCanvas(sz, sz); x.beginPath(); x.arc(sz / 2, sz / 2, sz / 2, 0, Math.PI * 2); x.clip(); x.drawImage(c, 0, 0); ent.push({ name: n.replace('ic_launcher', 'ic_launcher_round'), data: await toBlob(o) }); } }
-      if (k === 'pwa') ent.push({ name: 'web/manifest-icons.json', data: JSON.stringify({ icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] }, null, 2) }); }
-    if (!ent.length) return toast('Tick at least one platform.', 'bad'); ent.push({ name: 'README.txt', data: 'iOS: drag the ios folder contents into Assets.xcassets/AppIcon.appiconset.\nAndroid: copy the mipmap folders into app/src/main/res.\nmacOS: run  iconutil -c icns macos  after renaming the folder to icon.iconset.\nWeb: add the icons listed in manifest-icons.json to your web manifest.\n' }); download(await zipBlob(ent), 'app-icons.zip'); };
-  root.append(zone, ctl, prev, h('div', { class: 'row' }, btn('Download icon set (ZIP)', make, 'primary'))); draw();
-  if (ctx.files?.length) fileToCanvas(ctx.files[0]).then(c => { img = c; draw(); });
+  const status = h('div'); const blobImg = b => { const u = URL.createObjectURL(b); return h('img', { src: u, onload: () => URL.revokeObjectURL(u) }); };
+  const render = latest(async () => { const pic = img; const bg = s.transparent ? null : s.bg; const looks = [['iOS', { size: 120, pad: s.pad, bg: s.bg, radius: 22.5 }], ['Android', { size: 120, pad: s.pad + 4, bg: s.bg, circle: true }], ['macOS', { size: 100, pad: s.pad, bg: s.bg, radius: 22, outer: 120 }], ['Web', { size: 64, pad: s.pad, bg }], ['Tab', { size: 32, pad: 0, bg }]];
+    const { files } = await ncall('img.icons', { id: pic.id, files: looks.map(([n, i]) => ({ name: n + '.png', icons: [i] })) }); if (pic === img) prev.replaceChildren(...looks.map(([l], i) => h('div', { style: { textAlign: 'center' } }, blobImg(files[i].blob), h('div', { class: 'note' }, l)))); });
+  const draw = () => img ? render() : prev.replaceChildren(h('div', { class: 'note' }, 'Add a square image, ideally 1024 × 1024 or larger.'));
+  const zone = fileZone({ accept: 'image/*', label: 'Choose your icon image', sub: 'A square image of 1024 × 1024 or more works best.', onFiles: async ([f]) => { try { const p = await Pic.open(await source(f)); img?.close(); img = p; status.replaceChildren(); } catch (e) { return status.replaceChildren(err(e)); } if (img.w < 512) toast('This image is small, so the large icons will look soft.', 'bad'); draw(); } });
+  const make = async () => { if (!img) return toast('Add an image first.', 'bad'); const files = [], texts = []; for (const k of Object.keys(SETS)) { if (!s[k]) continue; const set = SETS[k];
+      for (const [size, name] of set.items) files.push({ name, icons: [{ size, pad: s.pad, bg: set.opaque || !s.transparent ? s.bg : null }] });
+      if (k === 'ios') texts.push({ name: 'ios/Contents.json', text: iosContents() }); if (set.ico) files.push({ name: 'windows/app.ico', icons: set.ico.map(size => ({ size, pad: s.pad, bg: s.transparent ? null : s.bg })) });
+      if (k === 'android') for (const [size, n] of set.items.slice(0, 5)) files.push({ name: n.replace('ic_launcher', 'ic_launcher_round'), icons: [{ size, pad: s.pad + 4, bg: s.bg, circle: true }] });
+      if (k === 'pwa') texts.push({ name: 'web/manifest-icons.json', text: JSON.stringify({ icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] }, null, 2) }); }
+    if (!files.length) return toast('Tick at least one platform.', 'bad'); texts.push({ name: 'README.txt', text: 'iOS: drag the ios folder contents into Assets.xcassets/AppIcon.appiconset.\nAndroid: copy the mipmap folders into app/src/main/res.\nmacOS: run  iconutil -c icns macos  after renaming the folder to icon.iconset.\nWeb: add the icons listed in manifest-icons.json to your web manifest.\n' });
+    status.replaceChildren(spinner('Making the icons…')); try { const r = await ncall('img.icons', { id: img.id, files, texts, zip: 'app-icons.zip' }); status.replaceChildren(); download(r.files[0].blob, 'app-icons.zip'); } catch (e) { status.replaceChildren(err(e)); } };
+  root.append(zone, ctl, prev, h('div', { class: 'row' }, btn('Download icon set (ZIP)', make, 'primary')), status); draw();
+  if (ctx.files?.length) zone.take(ctx.files);
 }
 export default function mount(root, ctx) { return (ctx.cfg.mode === 'app' ? appMode : icoMode)(root, ctx); }

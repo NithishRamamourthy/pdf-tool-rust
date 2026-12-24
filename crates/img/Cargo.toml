@@ -8,3 +8,21 @@ og-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 image = { workspace = true }
+# JPEG in and out. image's own JPEG path loses CMYK colour and makes bigger files.
+zune-jpeg = "0.5"
+zune-core = "0.5"
+jpeg-encoder = "0.7"
+# Colour profiles to sRGB.
+moxcms = "0.8"
+# Lossy and lossless WebP (libwebp, built from C source by cc).
+webp = { version = "0.3", default-features = false }
+# AVIF writing, pure Rust. No assembler, so nothing extra to install on Windows.
+ravif = { version = "0.13", default-features = false, features = ["threading"] }
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
+fast_image_resize = { version = "6", features = ["rayon"] }
+gif = "0.14"
+png = "0.18"
+tiff = "0.11"
+flate2 = "1"
+rayon = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }

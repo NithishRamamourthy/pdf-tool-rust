@@ -5,9 +5,9 @@ const f = (id, name, desc, mode, meta = {}) => t(C, id, name, desc, 'files', { m
 const share = (id, ...also) => ({ share: id, also: also.length ? also : [C] });
 export default [
   f('file-inspector', 'File Inspector', 'See a file’s real type, size, dates, entropy, SHA-256 and first bytes.', 'inspect', { multi: true, also: ['security'], kw: 'properties info details magic bytes', prio: 3 }),
-  f('zip-extractor', 'ZIP Extractor', 'Open ZIP, TAR, TAR.GZ and GZ files and save what is inside.', 'zipx', { accepts: '.zip,.tar,.gz,.tgz,.jar,.epub,.docx,.xlsx,.pptx,.apk', kw: 'unzip extract untar decompress', prio: 3 }),
-  f('zip-creator', 'ZIP Creator', 'Pack files and folders into a ZIP with your choice of compression.', 'zipc', { multi: true, kw: 'compress archive zip folder', prio: 3 }),
-  f('archive-browser', 'Archive Browser', 'Look through a ZIP or TAR as a folder tree and preview files without extracting.', 'browse', { accepts: '.zip,.tar,.gz,.tgz,.jar,.epub,.docx,.xlsx,.pptx,.apk', kw: 'zip viewer tar list contents' }),
+  f('zip-extractor', 'ZIP Extractor', 'Open ZIP, 7z, TAR, TAR.GZ and GZ files, also locked ones, and save what is inside.', 'zipx', { accepts: '.zip,.7z,.tar,.gz,.tgz,.bz2,.tbz2,.xz,.txz,.zst,.jar,.epub,.docx,.xlsx,.pptx,.apk', kw: 'unzip extract untar decompress 7z 7zip password', prio: 3 }),
+  f('zip-creator', 'ZIP Creator', 'Pack files and folders into a ZIP, TAR or TAR.GZ with your choice of compression.', 'zipc', { multi: true, kw: 'compress archive zip folder tar gz', prio: 3 }),
+  f('archive-browser', 'Archive Browser', 'Look through a ZIP, 7z or TAR as a folder tree and preview files without extracting.', 'browse', { accepts: '.zip,.7z,.tar,.gz,.tgz,.bz2,.tbz2,.xz,.txz,.zst,.jar,.epub,.docx,.xlsx,.pptx,.apk', kw: 'zip viewer tar list contents' }),
   f('file-type-detector', 'File Type Detector', 'Find what a file really is from its bytes, and spot wrong extensions.', 'type', { multi: true, kw: 'magic number mime signature extension' }),
   f('file-size-analyzer', 'File Size Analyzer', 'See which file types and files take the most space in a folder.', 'size', { kw: 'disk usage space largest' }),
   f('batch-rename', 'Batch Rename', 'Rename many files with patterns, numbering, find and replace and case changes.', 'rename', { multi: true, kw: 'bulk rename numbering sequence' }),

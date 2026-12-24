@@ -95,7 +95,7 @@ export default async function mount(root, ctx) {
   const katexCSS = () => [...document.styleSheets].filter(s => s.href?.includes('katex')).map(s => { try { return [...s.cssRules].map(r => r.cssText).join('\n'); } catch { return ''; } }).join('\n').replace(/url\(["']?(?:\.\/)?fonts\//g, 'url("' + new URL('../vendor/katex/fonts/', import.meta.url).href);
   root.append(h('div', { class: 'row' },
     btn('Open .tex', () => fz.open(), 'small'), btn('Save .tex', () => download(ed.value, 'document.tex', 'text/x-tex'), 'small'),
-    // The saved page uses MathML, which browsers draw on their own, so it needs no stylesheet, fonts or internet.
+    // The saved page uses MathML, which web browsers draw on their own, so it needs no stylesheet, fonts or internet.
     btn('Save HTML', () => { mathOut = 'mathml'; render(); const html = pv.innerHTML; mathOut = 'htmlAndMathml'; render(); download(htmlDoc(html, 'Document', 'math[display=block]{display:block;margin:1em 0}'), 'document.html', 'text/html'); }, 'small'),
     btn('Print / PDF', () => printHTML(pv.innerHTML, { title: 'document', css: katexCSS() }), 'small primary')),
     h('div', { class: 'cols' }, ed, pv), msg, fz);

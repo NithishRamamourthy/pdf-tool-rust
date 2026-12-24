@@ -1,7 +1,10 @@
 // Social tools: image maker with platform presets, resizer, profile pictures, and post text helpers.
-import { h, field, btn, select, check, input, num, textarea, range, color, table, statGrid, err, fileZone, download, zipBlob, toast, copy, loadImg, makeCanvas, toBlob, baseName, debounce } from '../assets/js/ui.js';
+import { h, field, btn, select, check, input, num, textarea, range, color, table, statGrid, err, fileZone, download, toast, copy, makeCanvas, baseName, debounce } from '../assets/js/ui.js';
+import { encode, fileToCanvas, packZip } from '../assets/js/imgio.js';
 
-export const SIZES = [
+export // A picture as a canvas, at most 4000 px. Small drawings (SVG) are made `min` px big first.
+const opened = async (f, min = 1600) => { try { return await fileToCanvas(f, { maxPx: 4000, minPx: min }); } catch (e) { toast(e.message, 'bad'); return null; } };
+const SIZES = [
   ['ig-post', 'Instagram post', 1080, 1080], ['ig-portrait', 'Instagram portrait', 1080, 1350], ['ig-story', 'Instagram story / Reel', 1080, 1920],
   ['x-post', 'X / Twitter post', 1600, 900], ['x-header', 'X / Twitter header', 1500, 500], ['li-post', 'LinkedIn post', 1200, 627], ['li-banner', 'LinkedIn banner', 1584, 396],
   ['yt-thumb', 'YouTube thumbnail', 1280, 720], ['yt-banner', 'YouTube banner', 2560, 1440], ['og', 'Open Graph / link preview', 1200, 630],
@@ -25,7 +28,7 @@ function maker(root, ctx) {
   const cv = h('canvas', { class: 'preview', style: { maxWidth: '100%', border: '1px solid var(--line)', borderRadius: '10px' } });
   const dims = () => { const s = SIZES.find(x => x[0] === preset.value); return s ? [s[2], s[3]] : [+cw.value || 1200, +chh.value || 630]; };
   async function draw() {
-    const [W, H] = dims(); cv.width = W; cv.height = H; const x = cv.getContext('2d'); const fam = `"${font.value}", system-ui, sans-serif`; await document.fonts.load(`700 40px ${fam}`).catch(() => { });
+    const [W, H] = dims(); cv.width = W; cv.height = H; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; const fam = `"${font.value}", system-ui, sans-serif`; await document.fonts.load(`700 40px ${fam}`).catch(() => { });
     if (bgKind.value === 'image' && bgImg) { const k = Math.max(W / bgImg.width, H / bgImg.height); x.drawImage(bgImg, (W - bgImg.width * k) / 2, (H - bgImg.height * k) / 2, bgImg.width * k, bgImg.height * k); x.fillStyle = `rgba(0,0,0,${shade.value / 100})`; x.fillRect(0, 0, W, H); }
     else if (bgKind.value === 'solid') { x.fillStyle = c1.value; x.fillRect(0, 0, W, H); }
     else { const a = angle.value * Math.PI / 180, r = Math.hypot(W, H) / 2; const g = x.createLinearGradient(W / 2 - Math.sin(a) * r, H / 2 + Math.cos(a) * r, W / 2 + Math.sin(a) * r, H / 2 - Math.cos(a) * r); g.addColorStop(0, c1.value); g.addColorStop(1, c2.value); x.fillStyle = g; x.fillRect(0, 0, W, H); }
@@ -42,8 +45,8 @@ function maker(root, ctx) {
     h('div', { class: 'row' }, field('Size', preset), field('Width', cw), field('Height', chh)), field('Headline', title), h('div', { class: 'row' }, field('Second line', sub), field('Footer', tag)),
     h('div', { class: 'row' }, field('Background', bgKind), field('Colour 1', c1), field('Colour 2', c2), angle, shade),
     h('div', { class: 'row' }, field('Font', font), field('Text colour', ink), field('Align', align), field('Position', valign), scale, pad),
-    h('div', { class: 'row' }, fileZone({ accept: 'image/*', label: 'Background picture', onFiles: async ([f]) => { bgImg = await loadImg(f); bgKind.value = 'image'; draw(); } }), fileZone({ accept: 'image/*', label: 'Logo (optional)', onFiles: async ([f]) => { logo = await loadImg(f); draw(); } })),
-    h('div', { class: 'row' }, field('Format', fmt), btn('Download image', async () => { await draw(); const [W, H] = dims(); download(await toBlob(cv, 'image/' + fmt.value, .92), `social-${W}x${H}.${fmt.value === 'jpeg' ? 'jpg' : fmt.value}`); }, 'primary')));
+    h('div', { class: 'row' }, fileZone({ accept: 'image/*', label: 'Background picture', onFiles: async ([f]) => { const c = await opened(f); if (!c) return; bgImg = c; bgKind.value = 'image'; draw(); } }), fileZone({ accept: 'image/*', label: 'Logo (optional)', onFiles: async ([f]) => { const c = await opened(f, 512); if (!c) return; logo = c; draw(); } })),
+    h('div', { class: 'row' }, field('Format', fmt), btn('Download image', async () => { await draw(); const [W, H] = dims(); download(await encode(cv, fmt.value, .92), `social-${W}x${H}.${fmt.value === 'jpeg' ? 'jpg' : fmt.value}`); }, 'primary')));
   ctrl.addEventListener('input', run); ctrl.addEventListener('change', run); preset.addEventListener('change', () => { const custom = preset.value === 'custom'; cw.disabled = chh.disabled = !custom; });
   cw.disabled = chh.disabled = preset.value !== 'custom';
   root.append(ctrl, cv); draw();
@@ -55,16 +58,16 @@ function resize(root, ctx) {
   const boxes = SIZES.map(s => check(`${s[1]} ${s[2]}×${s[3]}`, ['ig-post', 'ig-story', 'x-post', 'li-post', 'og', 'yt-thumb'].includes(s[0])));
   const mode = select([['cover', 'Fill and crop'], ['contain', 'Fit with background'], ['blur', 'Fit on blurred copy']], 'cover'); const pos = select([['c', 'Centre'], ['t', 'Top'], ['b', 'Bottom'], ['l', 'Left'], ['r', 'Right']], 'c'); const bg = color('#ffffff');
   const fmt = select([['jpeg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP']], 'jpeg');
-  function render(img, W, H) { const [c, x] = makeCanvas(W, H); const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  function render(img, W, H) { const [c, x] = makeCanvas(W, H); x.imageSmoothingQuality = 'high'; const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const place = k => { const w = iw * k, hh = ih * k; let dx = (W - w) / 2, dy = (H - hh) / 2; if (hh > H) { if (pos.value === 't') dy = 0; if (pos.value === 'b') dy = H - hh; } if (w > W) { if (pos.value === 'l') dx = 0; if (pos.value === 'r') dx = W - w; } x.drawImage(img, dx, dy, w, hh); };
     if (mode.value === 'cover') place(Math.max(W / iw, H / ih));
     else { if (mode.value === 'blur') { x.filter = `blur(${Math.round(Math.min(W, H) / 25)}px) brightness(.8)`; const k = Math.max(W / iw, H / ih) * 1.1; x.drawImage(img, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k); x.filter = 'none'; } else { x.fillStyle = bg.value; x.fillRect(0, 0, W, H); } const k = Math.min(W / iw, H / ih); x.drawImage(img, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k); }
     return c; }
   async function preview() { if (!imgs.length) return; const sel = SIZES.filter((s, i) => boxes[i].input.checked); out.replaceChildren(h('div', { class: 'fx-gal' }, ...sel.map(s => { const c = render(imgs[0].img, s[2], s[3]); c.style.maxWidth = '100%'; c.style.maxHeight = '200px'; return h('div', { class: 'stack small' }, c, `${s[1]} · ${s[2]}×${s[3]}`); })),
-    h('div', { class: 'row' }, btn(`Download ${sel.length * imgs.length} images (ZIP)`, async () => { const files = []; for (const { img, name } of imgs) for (const s of sel) files.push({ name: `${baseName(name)}-${s[0]}-${s[2]}x${s[3]}.${fmt.value === 'jpeg' ? 'jpg' : fmt.value}`, data: await toBlob(render(img, s[2], s[3]), 'image/' + fmt.value, .9) }); download(await zipBlob(files), 'social-sizes.zip'); }, 'primary'))); }
+    h('div', { class: 'row' }, btn(`Download ${sel.length * imgs.length} images (ZIP)`, async () => { const files = []; for (const { img, name } of imgs) for (const s of sel) files.push({ fmt: fmt.value, q: .9, name: `${baseName(name)}-${s[0]}-${s[2]}x${s[3]}.${fmt.value === 'jpeg' ? 'jpg' : fmt.value}`, canvas: render(img, s[2], s[3]) }); download(await packZip(files, [], 'social-sizes.zip'), 'social-sizes.zip'); }, 'primary'))); }
   const ctrl = h('div', { class: 'stack' }, h('div', { class: 'row' }, ...boxes), h('div', { class: 'row' }, field('How to fit', mode), field('Keep in view', pos), field('Background', bg), field('Format', fmt)));
   ctrl.addEventListener('change', preview); ctrl.addEventListener('input', debounce(preview, 100));
-  const take = async fs => { imgs = []; for (const f of fs) imgs.push({ img: await loadImg(f), name: f.name }); preview(); };
+  const take = async fs => { imgs = []; for (const f of fs) { const c = await opened(f); if (c) imgs.push({ img: c, name: f.name }); } preview(); };
   root.append(fileZone({ accept: 'image/*', multiple: true, label: 'Choose images', onFiles: take }), ctrl, out);
   if (ctx.files?.length) take(ctx.files);
 }
@@ -76,7 +79,7 @@ function pfp(root, ctx) {
   const bg = color('#f2b33d'); const useBg = check('Background colour behind', false); const ring = range('Ring width', { min: 0, max: 40, value: 0, unit: 'px' }); const ringC = color('#ffffff'); const ringC2 = color('#ff7a59'); const grad = check('Gradient ring', true);
   const outSize = select([['400', '400 px'], ['800', '800 px'], ['1080', '1080 px']], '800'); const filt = select([['none', 'No filter'], ['grayscale(1)', 'Black and white'], ['sepia(.6)', 'Warm'], ['saturate(1.5) contrast(1.1)', 'Vivid']], 'none');
   const cv = h('canvas', { width: S, height: S, style: { width: '320px', height: '320px', cursor: 'grab', borderRadius: '12px', background: 'repeating-conic-gradient(#8883 0 25%, transparent 0 50%) 0 0/20px 20px' } });
-  function paint(c, size) { const x = c.getContext('2d'); x.clearRect(0, 0, size, size); const k = size / S; const rw = ring.value * k * 2.5; x.save(); x.beginPath(); const r = size / 2 - rw;
+  function paint(c, size) { const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.clearRect(0, 0, size, size); const k = size / S; const rw = ring.value * k * 2.5; x.save(); x.beginPath(); const r = size / 2 - rw;
     if (shape.value === 'circle') x.arc(size / 2, size / 2, r, 0, Math.PI * 2); else if (shape.value === 'rounded') x.roundRect(rw, rw, size - rw * 2, size - rw * 2, size * .18); else x.rect(rw, rw, size - rw * 2, size - rw * 2); x.clip();
     if (useBg.input.checked) { x.fillStyle = bg.value; x.fillRect(0, 0, size, size); }
     if (img) { const base = Math.max(size / img.width, size / img.height) * zoom.value / 100; x.filter = filt.value; x.drawImage(img, size / 2 - img.width * base / 2 + ox * k, size / 2 - img.height * base / 2 + oy * k, img.width * base, img.height * base); x.filter = 'none'; }
@@ -85,9 +88,9 @@ function pfp(root, ctx) {
   let drag = null; cv.addEventListener('pointerdown', e => { drag = [e.clientX - ox * 320 / S, e.clientY - oy * 320 / S]; cv.setPointerCapture(e.pointerId); }); cv.addEventListener('pointermove', e => { if (!drag) return; ox = (e.clientX - drag[0]) * S / 320; oy = (e.clientY - drag[1]) * S / 320; draw(); }); cv.addEventListener('pointerup', () => drag = null);
   cv.addEventListener('wheel', e => { e.preventDefault(); zoom.value = Math.max(100, Math.min(400, zoom.value - Math.sign(e.deltaY) * 10)); draw(); }, { passive: false });
   const ctrl = h('div', { class: 'stack' }, h('div', { class: 'row' }, zoom, field('Shape', shape), field('Filter', filt)), h('div', { class: 'row' }, useBg, field('Background', bg), ring, field('Ring', ringC), grad, field('Ring end', ringC2)),
-    h('div', { class: 'row' }, field('Size', outSize), btn('Download PNG', async () => { const n = +outSize.value; const [c] = makeCanvas(n, n); paint(c, n); download(await toBlob(c, 'image/png'), 'profile-picture.png'); }, 'primary'), btn('Reset position', () => { ox = oy = 0; zoom.value = 100; draw(); })));
+    h('div', { class: 'row' }, field('Size', outSize), btn('Download PNG', async () => { const n = +outSize.value; const [c] = makeCanvas(n, n); paint(c, n); download(await encode(c, 'png'), 'profile-picture.png'); }, 'primary'), btn('Reset position', () => { ox = oy = 0; zoom.value = 100; draw(); })));
   ctrl.addEventListener('input', draw); ctrl.addEventListener('change', draw);
-  const take = async ([f]) => { img = await loadImg(f); ox = oy = 0; draw(); };
+  const take = async ([f]) => { const c = await opened(f); if (!c) return; img = c; ox = oy = 0; draw(); };
   root.append(fileZone({ accept: 'image/*', label: 'Choose a photo', onFiles: take }), h('div', { class: 'cols' }, h('div', { class: 'stack' }, cv, h('div', { class: 'note' }, 'Drag to move the photo, scroll to zoom.')), ctrl));
   if (ctx.files?.[0]) take(ctx.files); else draw();
 }

@@ -1,4 +1,4 @@
-// Print an HTML document through the browser, which offers "Save as PDF".
+// Print an HTML document through the print window, which offers "Save as PDF".
 export function printHTML(bodyHTML, { title = 'document', css = '' } = {}) {
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';

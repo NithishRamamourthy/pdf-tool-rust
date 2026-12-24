@@ -73,8 +73,8 @@ export default [
   P('inspect', 'pdf-size-analyzer', 'PDF Size Analyzer', 'See what makes a PDF big: pictures, fonts, pages or other data.', 'pdfinfo', { mode: 'size' }, { sym: 'Sz', kw: 'why large weight' }),
   // Scan & share
   G('convert', 'scan-to-pdf', 'Scan to PDF', 'Use your camera or photos of documents. Pages are cropped, straightened and cleaned up.', 'scan', {}, { accepts: 'image/*', multi: true, prio: 7, sym: 'Sc', kw: 'camera webcam phone document scanner' }),
-  G('share', 'p2p-share', 'P2P Share', 'Send files straight from this browser to another, with no server in between.', 'p2p', {}, { sym: 'P2', kw: 'send transfer peer webrtc', cat: 'files' }),
-  G('share', 'collab-whiteboard', 'Collaborative Whiteboard', 'Draw together on a shared canvas in real time, then save it as PDF or PNG.', 'whiteboard', {}, { sym: 'Wb', kw: 'draw sketch collaborate', cat: 'design' }),
+  G('share', 'p2p-share', 'P2P Share', 'Send files straight from this computer to another, with no server in between.', 'p2p', {}, { sym: 'P2', net: true, kw: 'send transfer peer webrtc', cat: 'files' }),
+  G('share', 'collab-whiteboard', 'Collaborative Whiteboard', 'Draw together on a shared canvas in real time, then save it as PDF or PNG.', 'whiteboard', {}, { sym: 'Wb', net: true, kw: 'draw sketch collaborate', cat: 'design' }),
   // Business
   G('biz', 'gst-invoice', 'GST Invoice Generator', 'Make GST tax invoices with CGST, SGST or IGST worked out for you.', 'gst', {}, { prio: 6, sym: 'Gs', kw: 'india tax invoice bill hsn', cat: 'biz' }),
   G('biz', 'pos-billing', 'POS Billing', 'Ring up sales with a product list and cart, then print a receipt.', 'pos', {}, { sym: 'Po', kw: 'point of sale shop receipt cashier', cat: 'biz' }),

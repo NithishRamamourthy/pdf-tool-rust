@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+  // Waits for the page to show, then becomes it. See ui/tools/playground.js.
+  addEventListener('message', e => { if (e.source !== parent || typeof e.data?.html !== 'string') return; document.open(); document.write(e.data.html); document.close(); }, { once: true });
+  parent.postMessage({ __ogReady: 1 }, '*');
+</script>

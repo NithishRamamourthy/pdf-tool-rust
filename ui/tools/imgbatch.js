@@ -1,60 +1,39 @@
 // Batch image operations with a live preview of the first image. cfg.op picks the operation; cfg.to / cfg.from fix formats.
-import { h, fileTool, makeCanvas, debounce, fmtBytes, copy, outBox, btn, download, loadImg, readDataURL } from '../assets/js/ui.js';
+// The screen turns its settings into steps; the engine (crates/img) does them. Only the text of a watermark or caption is drawn here, because the fonts are here.
+import { h, fileTool, makeCanvas, debounce, fmtBytes, btn, loadImg, loadCSS, err, progressBar, BASE } from '../assets/js/ui.js';
+import { call } from '../assets/js/native.js';
 import { controls } from './_controls.js';
-import { FORMATS, EXT, fileToCanvas, encode, encodeToSize, outName, fmtOf, canEncode } from '../assets/js/imgio.js';
+import { FORMATS, EXT, outName, fmtOf } from '../assets/js/imgio.js';
+import { Pic, input, latest, pixels, save } from '../assets/js/imgnative.js';
+import { pool } from './imgfilter.js';
 
 const keepFmt = [['keep', 'Same as original'], ...FORMATS.filter(f => !['gif', 'ico'].includes(f[0]))];
 const POS = [['c', 'Centre'], ['tl', 'Top left'], ['t', 'Top'], ['tr', 'Top right'], ['l', 'Left'], ['r', 'Right'], ['bl', 'Bottom left'], ['b', 'Bottom'], ['br', 'Bottom right']];
 const posXY = (p, W, H, w, hh, m) => { const x = p.includes('l') ? m : p.includes('r') ? W - w - m : (W - w) / 2; const y = p.startsWith('t') ? m : p.startsWith('b') ? H - hh - m : (H - hh) / 2; return [x, y]; };
 const RATIOS = [['1:1', '1:1 Square'], ['4:3', '4:3'], ['3:2', '3:2'], ['16:9', '16:9'], ['9:16', '9:16 Story'], ['4:5', '4:5 Portrait'], ['2:3', '2:3'], ['3:4', '3:4'], ['21:9', '21:9'], ['1.91:1', '1.91:1 Link preview']];
 
-export function resize(c, s) {
-  const W = c.width, H = c.height; let w = W, hh = H, fit = s.fit || 'contain';
-  if (s.mode === 'percent') { w = W * s.pct / 100; hh = H * s.pct / 100; fit = 'stretch'; }
-  else if (s.mode === 'width') { w = s.w; hh = H * s.w / W; fit = 'stretch'; }
-  else if (s.mode === 'height') { hh = s.h; w = W * s.h / H; fit = 'stretch'; }
-  else if (s.mode === 'long') { const k = s.long / Math.max(W, H); w = W * k; hh = H * k; fit = 'stretch'; }
-  else if (s.mode === 'fit') { const k = Math.min(s.w / W, s.h / H); w = W * k; hh = H * k; fit = 'stretch'; }
-  else { w = s.w; hh = s.h; }
-  if (!s.upscale && s.mode !== 'exact' && (w > W || hh > H)) { w = W; hh = H; }
-  w = Math.max(1, Math.round(w)); hh = Math.max(1, Math.round(hh));
-  const [o, x] = makeCanvas(w, hh); x.imageSmoothingQuality = 'high';
-  if (fit === 'stretch') x.drawImage(c, 0, 0, w, hh);
-  else { const k = fit === 'cover' ? Math.max(w / W, hh / H) : Math.min(w / W, hh / H); const dw = W * k, dh = H * k; if (fit === 'contain' && s.bgOn) { x.fillStyle = s.bg; x.fillRect(0, 0, w, hh); } x.drawImage(c, (w - dw) / 2, (hh - dh) / 2, dw, dh); }
-  return o;
+// ---- Marks drawn by the page: { canvas, at: [[x, y]] } on a W × H picture ----
+async function fonts(font) { loadCSS('vendor/fonts/fonts.css'); const link = [...document.querySelectorAll('link[rel=stylesheet]')].find(l => l.href === BASE + 'vendor/fonts/fonts.css'); if (link && !link.sheet) await new Promise(r => { link.addEventListener('load', r); link.addEventListener('error', r); }); await document.fonts.load(font).catch(() => { }); }
+export async function watermark(W, H, s, logo) {
+  const m = Math.round(Math.min(W, H) * s.margin / 100); let tw, th, draw, pad = 0;
+  if (s.kind === 'image') { if (!logo) return null; tw = W * s.size / 100; th = tw * logo.height / logo.width; draw = x => { x.imageSmoothingQuality = 'high'; x.drawImage(logo, -tw / 2, -th / 2, tw, th); }; }
+  else { if (!s.text) return null; const fs = Math.max(8, W * s.size / 400); const font = `${s.bold ? 700 : 400} ${fs}px ${s.font}`; await fonts(font); const [, mx] = makeCanvas(1, 1); mx.font = font; tw = mx.measureText(s.text).width; th = fs; pad = fs * .7;
+    draw = x => { x.font = font; x.fillStyle = s.color; x.textBaseline = 'top'; if (s.shadow) { x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = fs / 6; } if (s.stroke) { x.lineWidth = fs / 14; x.strokeStyle = s.strokeColor; x.strokeText(s.text, -tw / 2, -th / 2); } x.fillText(s.text, -tw / 2, -th / 2); }; }
+  const a = -s.angle * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)); const bw = tw + pad * 2, bh = th + pad * 2; const [c, x] = makeCanvas(Math.ceil(bw * cs + bh * sn) + 2, Math.ceil(bw * sn + bh * cs) + 2);
+  const at = []; const add = (cx, cy) => { const X = cx - c.width / 2, Y = cy - c.height / 2; if (X < W && Y < H && X + c.width > 0 && Y + c.height > 0) at.push([X, Y]); };
+  if (s.tile) { const gap = Math.max(tw, th) * .8, R = Math.hypot(W, H); for (let y = -R; y < R; y += th + gap) for (let xx = -R + ((y / (th + gap)) % 2 ? (tw + gap) / 2 : 0); xx < R; xx += tw + gap) { const u = xx + tw / 2, v = y + th / 2; add(W / 2 + u * Math.cos(a) - v * Math.sin(a), H / 2 + u * Math.sin(a) + v * Math.cos(a)); } }
+  else { const [X, Y] = posXY(s.pos, W, H, tw, th, m); add(X + tw / 2, Y + th / 2); }
+  // Whole pixels, with the leftover fraction drawn into the mark, so a single mark sits exactly where it should.
+  const fx = at.length === 1 ? at[0][0] - Math.floor(at[0][0]) : 0, fy = at.length === 1 ? at[0][1] - Math.floor(at[0][1]) : 0; if (at.length === 1) at[0] = at[0].map(Math.floor);
+  x.globalAlpha = s.opacity / 100; x.translate(c.width / 2 + fx, c.height / 2 + fy); x.rotate(a); draw(x); return at.length ? { canvas: c, at } : null;
 }
-export function rotate(c, deg, bg, fh, fv) {
-  const a = deg * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)); const w = Math.round(c.width * cs + c.height * sn), hh = Math.round(c.width * sn + c.height * cs);
-  const [o, x] = makeCanvas(w, hh); if (bg) { x.fillStyle = bg; x.fillRect(0, 0, w, hh); } x.translate(w / 2, hh / 2); x.rotate(a); x.scale(fh ? -1 : 1, fv ? -1 : 1); x.drawImage(c, -c.width / 2, -c.height / 2); return o;
-}
-export function cropRatio(c, ratio, pos = 'c') { const [a, b] = ratio.split(':').map(Number); const r = a / b; let w = c.width, hh = c.height; if (w / hh > r) w = Math.round(hh * r); else hh = Math.round(w / r); const [x0, y0] = posXY(pos, c.width, c.height, w, hh, 0); const [o, x] = makeCanvas(w, hh); x.drawImage(c, -x0, -y0); return o; }
-function rr(x, X, Y, w, hh, r) { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, hh, r) : x.rect(X, Y, w, hh); }
-export function rounded(c, pct, bg) { const r = Math.min(c.width, c.height) * pct / 200; const [o, x] = makeCanvas(c.width, c.height); if (bg) { x.fillStyle = bg; x.fillRect(0, 0, o.width, o.height); } rr(x, 0, 0, c.width, c.height, r); x.clip(); x.drawImage(c, 0, 0); return o; }
-export function circle(c, s) { const d = Math.min(c.width, c.height); const [o, x] = makeCanvas(d, d); x.beginPath(); x.arc(d / 2, d / 2, d / 2, 0, Math.PI * 2); x.clip(); const [sx, sy] = posXY(s.pos || 'c', c.width, c.height, d, d, 0); x.drawImage(c, -sx, -sy); if (s.ring > 0) { x.lineWidth = s.ring * 2; x.strokeStyle = s.ringColor; x.beginPath(); x.arc(d / 2, d / 2, d / 2, 0, Math.PI * 2); x.stroke(); } return o; }
-export function border(c, s) {
-  const b = Math.round(Math.min(c.width, c.height) * s.size / 100); let pad = [b, b, b, b];
-  if (s.style === 'polaroid') pad = [b, b, b * 4, b];
-  const shadow = s.style === 'shadow' ? Math.round(b * 1.2) : 0; const W = c.width + pad[1] + pad[3] + shadow * 2, H = c.height + pad[0] + pad[2] + shadow * 2; const [o, x] = makeCanvas(W, H);
-  if (s.style === 'shadow') { x.fillStyle = s.bg; x.fillRect(0, 0, W, H); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = shadow; x.shadowOffsetY = shadow / 3; }
-  x.fillStyle = s.color; rr(x, shadow, shadow, W - shadow * 2, H - shadow * 2, s.radius); x.fill(); x.shadowColor = 'transparent';
-  x.save(); rr(x, shadow + pad[3], shadow + pad[0], c.width, c.height, Math.max(0, s.radius - b)); x.clip(); x.drawImage(c, shadow + pad[3], shadow + pad[0]); x.restore();
-  if (s.style === 'double') { x.strokeStyle = s.color2; x.lineWidth = Math.max(1, b / 5); rr(x, shadow + b / 2, shadow + b / 2, W - shadow * 2 - b, H - shadow * 2 - b, s.radius); x.stroke(); }
-  if (s.style === 'polaroid' && s.caption) { x.fillStyle = s.color2; x.font = `${Math.round(b * 1.4)}px 'OG caveat', cursive`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s.caption, W / 2, H - pad[2] / 2 - shadow); }
-  return o;
-}
-export async function watermark(c, s, wmImg) {
-  const [o, x] = makeCanvas(c.width, c.height); x.drawImage(c, 0, 0); x.globalAlpha = s.opacity / 100; const m = Math.round(Math.min(c.width, c.height) * s.margin / 100);
-  let tile, tw, th;
-  if (s.kind === 'image' && wmImg) { tw = c.width * s.size / 100; th = tw * wmImg.height / wmImg.width; tile = (X, Y) => x.drawImage(wmImg, X, Y, tw, th); }
-  else { const fs = Math.max(8, c.width * s.size / 400); x.font = `${s.bold ? 700 : 400} ${fs}px ${s.font}`; tw = x.measureText(s.text).width; th = fs; x.fillStyle = s.color; x.textBaseline = 'top'; if (s.shadow) { x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = fs / 6; } tile = (X, Y) => { if (s.stroke) { x.lineWidth = fs / 14; x.strokeStyle = s.strokeColor; x.strokeText(s.text, X, Y); } x.fillText(s.text, X, Y); }; }
-  if (s.tile) { const gap = Math.max(tw, th) * .8; x.translate(c.width / 2, c.height / 2); x.rotate(-s.angle * Math.PI / 180); const R = Math.hypot(c.width, c.height); for (let y = -R; y < R; y += th + gap) for (let xx = -R + ((y / (th + gap)) % 2 ? (tw + gap) / 2 : 0); xx < R; xx += tw + gap) tile(xx, y); }
-  else { const [X, Y] = posXY(s.pos, c.width, c.height, tw, th, m); if (s.angle) { x.translate(X + tw / 2, Y + th / 2); x.rotate(-s.angle * Math.PI / 180); tile(-tw / 2, -th / 2); } else tile(X, Y); }
-  return o;
-}
+async function caption(W, H, s) { const b = Math.round(Math.min(W, H) * s.size / 100); if (s.style !== 'polaroid' || !s.caption || !b) return null; const font = `${Math.round(b * 1.4)}px 'OG caveat', cursive`; await fonts(font); const [c, x] = makeCanvas(W + b * 2, b * 4); x.fillStyle = s.color2; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s.caption, c.width / 2, b * 2); return { canvas: c, at: [[0, H + b]] }; }
+/** The size a resize step gives, as the engine works it out. */
+function sizeAfter(W, H, r) { const k = r.mode === 'percent' ? r.pct / 100 : r.mode === 'width' ? r.w / W : r.long / Math.max(W, H); if (!(k > 0) || k > 1) return [W, H]; return [Math.max(1, Math.round(r.mode === 'width' ? r.w : W * k)), Math.max(1, Math.round(H * k))]; }
 
 const SPECS = {
   convert: cfg => [cfg.to ? null : { key: 'to', type: 'select', label: 'Convert to', options: FORMATS, value: 'png' }, { key: 'q', type: 'range', label: 'Quality (JPG, WebP, AVIF)', min: 10, max: 100, value: 90, unit: '%' }, { key: 'bg', type: 'color', label: 'Background for transparent parts (JPG)', value: '#ffffff' }].filter(Boolean),
-  compress: () => [{ key: 'how', type: 'seg', options: [['q', 'By quality'], ['size', 'To a target size']], value: 'q' }, { key: 'q', type: 'range', label: 'Quality', min: 5, max: 100, value: 75, unit: '%' }, { key: 'kb', type: 'num', label: 'Target size (KB)', value: 200, width: '130px' }, { key: 'to', type: 'select', label: 'Format', options: [['keep', 'Same (PNG becomes WebP)'], ['jpeg', 'JPG'], ['webp', 'WebP'], ['avif', 'AVIF']], value: 'keep' }, { key: 'max', type: 'select', label: 'Also limit the long side', options: [['0', 'No limit'], ['3840', '3840px'], ['2560', '2560px'], ['1920', '1920px'], ['1280', '1280px'], ['1024', '1024px'], ['800', '800px']], value: '0' }],
+  compress: () => [{ key: 'how', type: 'seg', options: [['q', 'By quality'], ['size', 'To a target size']], value: 'q' }, { key: 'q', type: 'range', label: 'Quality', min: 5, max: 100, value: 75, unit: '%' }, { key: 'kb', type: 'num', label: 'Target size (KB)', value: 200, width: '130px' }, { key: 'to', type: 'select', label: 'Format', options: [['keep', 'Same (PNG becomes WebP)'], ['jpeg', 'JPG'], ['webp', 'WebP'], ['avif', 'AVIF'], ['png', 'PNG (no quality loss)']], value: 'keep' }, { key: 'max', type: 'select', label: 'Also limit the long side', options: [['0', 'No limit'], ['3840', '3840px'], ['2560', '2560px'], ['1920', '1920px'], ['1280', '1280px'], ['1024', '1024px'], ['800', '800px']], value: '0' }],
   resize: () => [{ key: 'mode', type: 'select', label: 'Resize by', options: [['percent', 'Percentage'], ['width', 'Width'], ['height', 'Height'], ['long', 'Longest side'], ['fit', 'Fit inside a box'], ['exact', 'Exact size']], value: 'width' }, { key: 'pct', type: 'range', label: 'Percentage', min: 1, max: 400, value: 50, unit: '%' }, { key: 'w', type: 'num', label: 'Width', value: 1200, width: '110px' }, { key: 'h', type: 'num', label: 'Height', value: 800, width: '110px' }, { key: 'long', type: 'num', label: 'Longest side', value: 1600, width: '120px' }, { key: 'fit', type: 'select', label: 'Exact size fit', options: [['contain', 'Fit (letterbox)'], ['cover', 'Fill (crop)'], ['stretch', 'Stretch']], value: 'cover' }, { key: 'upscale', type: 'check', label: 'Allow enlarging' }, { key: 'bgOn', type: 'check', label: 'Fill letterbox' }, { key: 'bg', type: 'color', label: 'Fill', value: '#ffffff' }, { key: 'to', type: 'select', label: 'Save as', options: keepFmt, value: 'keep' }, { key: 'q', type: 'range', label: 'Quality', min: 10, max: 100, value: 90, unit: '%' }],
   rotate: () => [{ key: 'deg', type: 'seg', options: [['0', '0°'], ['90', '90°'], ['180', '180°'], ['270', '270°'], ['custom', 'Custom']], value: '90' }, { key: 'cdeg', type: 'range', label: 'Custom angle', min: -180, max: 180, value: 15, unit: '°' }, { key: 'fh', type: 'check', label: 'Flip horizontally' }, { key: 'fv', type: 'check', label: 'Flip vertically' }, { key: 'bgOn', type: 'check', label: 'Fill corners (custom angle)' }, { key: 'bg', type: 'color', label: 'Fill', value: '#ffffff' }, { key: 'to', type: 'select', label: 'Save as', options: keepFmt, value: 'keep' }],
   flip: () => [{ key: 'fh', type: 'check', label: 'Flip horizontally (mirror)', value: true }, { key: 'fv', type: 'check', label: 'Flip vertically' }, { key: 'to', type: 'select', label: 'Save as', options: keepFmt, value: 'keep' }],
@@ -69,49 +48,65 @@ const SPECS = {
 };
 
 export default function mount(root, ctx) {
-  const op = ctx.cfg.op, cfg = ctx.cfg; const s = {}; let wmImg = null; let firstFile = null; let firstCanvas = null;
+  const op = ctx.cfg.op, cfg = ctx.cfg; const s = {}; let wmImg = null; let firstFile = null;
   const ctl = controls(SPECS[op](cfg), s, debounce(() => { vis(); preview(); }, 150));
   const vis = () => { const show = (k, on) => { const n = ctl.querySelector(`[data-key="${k}"]`); if (n) n.style.display = on ? '' : 'none'; };
     if (op === 'resize') { ['pct', 'w', 'h', 'long', 'fit', 'bgOn', 'bg'].forEach(k => show(k, false)); show(s.mode === 'percent' ? 'pct' : s.mode === 'long' ? 'long' : 'w', ['percent', 'long', 'width', 'fit', 'exact'].includes(s.mode)); if (s.mode === 'height' || s.mode === 'fit' || s.mode === 'exact') show('h', true); if (s.mode === 'exact') { show('fit', true); show('bgOn', s.fit === 'contain'); show('bg', s.fit === 'contain' && s.bgOn); } }
-    if (op === 'compress') { show('q', s.how === 'q'); show('kb', s.how === 'size'); }
+    if (op === 'compress') { show('q', s.how === 'q' && s.to !== 'png'); show('kb', s.how === 'size'); }
     if (op === 'rotate') { show('cdeg', s.deg === 'custom'); show('bgOn', s.deg === 'custom'); show('bg', s.deg === 'custom' && s.bgOn); }
     if (op === 'watermark') { ['text', 'font', 'bold', 'color', 'stroke', 'strokeColor', 'shadow'].forEach(k => show(k, s.kind === 'text')); show('strokeColor', s.kind === 'text' && s.stroke); show('pos', !s.tile); show('margin', !s.tile); wmZone.style.display = s.kind === 'image' ? '' : 'none'; }
     if (op === 'pipeline') { show('long', s.rs === 'long'); show('w', s.rs === 'width'); show('pct', s.rs === 'percent'); }
     if (op === 'rfc') show('pos', s.ratio !== 'none');
     if (op === 'convert') show('bg', (s.to || cfg.to) === 'jpeg' || (s.to || cfg.to) === 'bmp');
-    if (['resize', 'rotate', 'watermark', 'strip', 'pipeline'].includes(op)) show('q', !['png', 'bmp'].includes(s.to)); };
+    if (['resize', 'rotate', 'watermark', 'strip', 'pipeline'].includes(op)) show('q', !['png', 'bmp', 'tiff'].includes(s.to)); };
   const wmZone = h('div', { class: 'row center' }, btn('Choose logo image', () => wmIn.click(), 'small'), h('span', { class: 'note' }, 'A PNG with transparency works best.')); const wmIn = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { if (wmIn.files[0]) { wmImg = await loadImg(wmIn.files[0]); preview(); } } }); wmZone.append(wmIn);
   if (op === 'watermark') ctl.append(wmZone);
 
-  async function transform(c, file, i = 0) {
-    let fmt = cfg.to || (s.to && s.to !== 'keep' ? s.to : fmtOf(file)); if (!EXT[fmt] || fmt === 'gif') fmt = 'png'; let q = (s.q ?? 90) / 100; let out = c; let name;
+  // Settings -> steps for one picture of W × H. Returns { steps, marks, out, name(meta) }.
+  async function plan(file, W, H, i = 0) {
+    const to = cfg.to || s.to || 'keep'; const steps = [], marks = []; const mark = m => { if (m) { steps.push({ do: 'stamp', input: marks.length, at: m.at }); marks.push(pixels(m.canvas)); } };
+    const out = { fmt: to, keep: ['jpeg', 'png', 'webp', 'avif', 'bmp', 'tiff'], other: 'png', src: fmtOf(file), q: (s.q ?? 90) / 100 }; let suffix = ''; let name = null; const turn = (deg, fill) => { if (deg || s.fh || s.fv) steps.push({ do: 'rotate', deg, fh: !!s.fh, fv: !!s.fv, bg: fill }); };
     switch (op) {
-      case 'convert': break;
-      case 'compress': { const max = +s.max; if (max && Math.max(c.width, c.height) > max) out = resize(c, { mode: 'long', long: max }); fmt = s.to === 'keep' ? (['jpeg', 'webp', 'avif'].includes(fmtOf(file)) ? fmtOf(file) : 'webp') : s.to; if (s.how === 'size') { const b = await encodeToSize(out, fmt, Math.max(5, s.kb) * 1024); return { canvas: out, blob: b, name: outName(file.name, fmt, '-compressed') }; } q = s.q / 100; name = outName(file.name, fmt, '-compressed'); break; }
-      case 'resize': out = resize(c, s); name = outName(file.name, fmt, `-${out.width}x${out.height}`); break;
-      case 'rotate': out = rotate(c, s.deg === 'custom' ? s.cdeg : +s.deg, s.deg === 'custom' && s.bgOn ? s.bg : null, s.fh, s.fv); name = outName(file.name, fmt, '-rotated'); break;
-      case 'flip': out = rotate(c, 0, null, s.fh, s.fv); name = outName(file.name, fmt, '-flipped'); break;
-      case 'cropratio': { const r = /^\s*\d+(\.\d+)?\s*:\s*\d+(\.\d+)?\s*$/.test(s.custom) ? s.custom.replace(/\s/g, '') : s.ratio; out = cropRatio(c, r, s.pos); name = outName(file.name, fmt, '-' + r.replace(':', 'x')); break; }
-      case 'border': out = border(c, s); name = outName(file.name, fmt, '-framed'); break;
-      case 'rounded': out = rounded(c, s.pct, s.bgOn ? s.bg : null); fmt = s.to; name = outName(file.name, fmt, '-rounded'); break;
-      case 'circle': out = circle(c, s); if (+s.size) out = resize(out, { mode: 'exact', w: +s.size, h: +s.size, fit: 'stretch', upscale: true }); fmt = 'png'; name = outName(file.name, 'png', '-circle'); break;
-      case 'watermark': out = await watermark(c, s, wmImg); name = outName(file.name, fmt, '-watermarked'); break;
-      case 'rfc': out = rotate(c, +s.deg, null, s.fh, s.fv); if (s.ratio !== 'none') out = cropRatio(out, s.ratio, s.pos); name = outName(file.name, fmt, '-edited'); break;
-      case 'strip': name = outName(file.name, fmt, '-clean'); break;
-      case 'pipeline': { if (s.rs !== 'none') out = resize(out, { mode: s.rs, long: s.long, w: s.w, pct: s.pct }); if (+s.deg) out = rotate(out, +s.deg); if (s.gray) { const x = out.getContext('2d'); const id = x.getImageData(0, 0, out.width, out.height), d = id.data; for (let k = 0; k < d.length; k += 4) d[k] = d[k + 1] = d[k + 2] = .299 * d[k] + .587 * d[k + 1] + .114 * d[k + 2]; x.putImageData(id, 0, 0); } if (s.wm) out = await watermark(out, { kind: 'text', text: s.wm, font: "'OG inter', sans-serif", bold: true, color: '#ffffff', shadow: true, size: 14, opacity: 70, pos: 'br', margin: 3, angle: 0 }); const base = (s.pattern || '{name}').replace(/\{name\}/g, file.name.replace(/\.[^.]+$/, '')).replace(/\{n\}/g, String(i + 1).padStart(3, '0')).replace(/\{w\}/g, out.width).replace(/\{h\}/g, out.height).replace(/[\\/:*?"<>|]/g, '_'); name = base + '.' + EXT[fmt]; break; }
+      case 'convert': out.bg = to === 'jpeg' || to === 'bmp' ? s.bg : null; break;
+      case 'compress': if (+s.max) steps.push({ do: 'resize', mode: 'long', long: +s.max }); Object.assign(out, { keep: ['jpeg', 'webp', 'avif'], other: 'webp', small: true, q: s.q / 100 }); if (s.how === 'size') out.target = Math.round(Math.max(5, s.kb || 0) * 1024); suffix = '-compressed'; break;
+      case 'resize': steps.push({ do: 'resize', mode: s.mode, pct: s.pct, w: s.w, h: s.h, long: s.long, fit: s.fit, upscale: s.upscale, bg: s.bgOn ? s.bg : null }); suffix = m => `-${m.w}x${m.h}`; break;
+      case 'rotate': turn(s.deg === 'custom' ? s.cdeg : +s.deg, s.deg === 'custom' && s.bgOn ? s.bg : null); suffix = '-rotated'; break;
+      case 'flip': turn(0); suffix = '-flipped'; break;
+      case 'cropratio': { const r = /^\s*\d+(\.\d+)?\s*:\s*\d+(\.\d+)?\s*$/.test(s.custom) ? s.custom.replace(/\s/g, '') : s.ratio; const [a, b] = r.split(':').map(Number); steps.push({ do: 'ratio', a, b, pos: s.pos }); suffix = '-' + r.replace(':', 'x'); break; }
+      case 'border': steps.push({ do: 'border', style: s.style, size: s.size, color: s.color, color2: s.color2, bg: s.bg, radius: s.radius }); mark(await caption(W, H, s)); suffix = '-framed'; break;
+      case 'rounded': steps.push({ do: 'rounded', pct: s.pct, bg: s.bgOn ? s.bg : null }); suffix = '-rounded'; break;
+      case 'circle': steps.push({ do: 'circle', pos: s.pos, ring: s.ring, ringColor: s.ringColor, size: +s.size }); out.fmt = 'png'; suffix = '-circle'; break;
+      case 'watermark': mark(await watermark(W, H, s, wmImg)); suffix = '-watermarked'; break;
+      case 'rfc': turn(+s.deg); if (s.ratio !== 'none') { const [a, b] = s.ratio.split(':').map(Number); steps.push({ do: 'ratio', a, b, pos: s.pos }); } suffix = '-edited'; break;
+      case 'strip': out.strip = true; suffix = '-clean'; break;
+      case 'pipeline': { let w = W, hh = H; if (s.rs !== 'none') { const r = { mode: s.rs, long: s.long, w: s.w, pct: s.pct }; steps.push({ do: 'resize', ...r }); [w, hh] = sizeAfter(w, hh, r); } if (+s.deg) { steps.push({ do: 'rotate', deg: +s.deg }); if (+s.deg % 180) [w, hh] = [hh, w]; } if (s.gray) steps.push({ do: 'fx', list: [['grayscale', {}]] });
+        if (s.wm) mark(await watermark(w, hh, { kind: 'text', text: s.wm, font: "'OG inter', sans-serif", bold: true, color: '#ffffff', shadow: true, size: 14, opacity: 70, pos: 'br', margin: 3, angle: 0 })); name = m => (s.pattern || '{name}').replace(/\{name\}/g, file.name.replace(/\.[^.]+$/, '')).replace(/\{n\}/g, String(i + 1).padStart(3, '0')).replace(/\{w\}/g, m.w).replace(/\{h\}/g, m.h).replace(/[\\/:*?"<>|]/g, '_') + '.' + EXT[m.fmt]; break; }
     }
-    const blob = await encode(out, fmt, q, { bg: (fmt === 'jpeg' || fmt === 'bmp') && op === 'convert' ? s.bg : undefined });
-    return { canvas: out, blob, name: name || outName(file.name, fmt) };
+    return { steps, marks, out, name: name || (m => outName(file.name, m.fmt, typeof suffix === 'function' ? suffix(m) : suffix)) };
   }
+  const sized = () => ['border', 'watermark', 'pipeline'].includes(op); // the page draws text for these, so it needs the size first
+  const say = m => m.missed ? `Even the lowest quality is bigger than ${s.kb} KB. Limit the long side as well, or pick another format.` : m.kept ? 'Saving it again would only make it bigger, so it keeps its original quality and just loses its hidden data.' : m.lossless ? 'Only the hidden data goes. The picture itself is not saved again, so it stays exactly the same.' : '';
 
   const pv = h('div', { class: 'cols', style: { display: 'none' } }); const pvInfo = h('div', { class: 'note' });
-  async function preview() { if (!firstFile) return; try { if (!firstCanvas) firstCanvas = await fileToCanvas(firstFile); const r = await transform(firstCanvas, firstFile); const a = firstCanvas, b = r.canvas; const im = (c, label, size) => { const u = c.toDataURL ? null : null; const d = h('div', { class: 'stack' }, h('div', { class: 'lbl' }, `${label}: ${c.width} × ${c.height}, ${size}`), h('div', { class: 'gen-prev checker', style: { minHeight: '180px', padding: '10px' } })); const cc = c; const show = document.createElement('img'); show.src = URL.createObjectURL(label === 'Before' ? firstFile : r.blob); show.style.cssText = 'max-width:100%;max-height:340px'; d.lastChild.append(show); return d; };
-    pv.style.display = ''; pv.replaceChildren(im(a, 'Before', fmtBytes(firstFile.size)), im(b, 'After', fmtBytes(r.blob.size))); pvInfo.textContent = ''; } catch (e) { pvInfo.textContent = e.message; } }
+  let pic = null; const small = (label, w, hh, size, img) => { img.style.cssText = 'max-width:100%;max-height:340px'; return h('div', { class: 'stack' }, h('div', { class: 'lbl' }, `${label}: ${w} × ${hh}, ${size}`), h('div', { class: 'gen-prev checker', style: { minHeight: '180px', padding: '10px' } }, img)); };
+  const picture = b => { const u = URL.createObjectURL(b); return h('img', { src: u, onload: () => URL.revokeObjectURL(u) }); };
+  const preview = latest(async () => { const file = firstFile; if (!file) return; const busy = setTimeout(() => { pvInfo.textContent = 'Working on the preview…'; }, 700);
+    try { if (!pic) { const p = await Pic.open(file, { view: 680, file: true }); if (file !== firstFile) return p.close(); pic = p; } const p = await plan(file, pic.w, pic.h); const { files: [f], meta } = await pic.run(p.steps, p.out, p.marks); if (file !== firstFile) return;
+      const shown = meta.fmt === 'tiff' ? (await pic.look(p.steps, 680, p.marks)) : picture(f.blob); const before = ['tiff', ''].includes(pic.fmt) ? pic.view : picture(file);
+      pv.style.display = ''; pv.replaceChildren(small('Before', pic.w, pic.h, fmtBytes(file.size), before), small('After', meta.w, meta.h, fmtBytes(f.blob.size), shown)); clearTimeout(busy); pvInfo.textContent = say(meta); }
+    catch (e) { clearTimeout(busy); pvInfo.textContent = e.message; if (!pic) pv.style.display = 'none'; } finally { clearTimeout(busy); } });
 
-  const ft = fileTool(root, ctx, { accept: cfg.from ? cfg.accept : 'image/*', multiple: true, label: cfg.from ? `Choose ${cfg.fromLabel} images` : 'Choose images', controls: h('div', { class: 'stack' }, ctl, pvInfo, pv), runLabel: { convert: 'Convert', compress: 'Compress', resize: 'Resize', rotate: 'Rotate', flip: 'Flip', cropratio: 'Crop', border: 'Add border', rounded: 'Round corners', circle: 'Crop to circle', watermark: 'Add watermark', strip: 'Remove metadata', pipeline: 'Process all' }[op] || 'Process', showBefore: true, zipName: `images-${op}.zip`,
-    onFiles: fs => { if (fs[0] !== firstFile) { firstFile = fs[0] || null; firstCanvas = null; } if (!firstFile) pv.style.display = 'none'; preview(); },
-    process: async (file, i) => { const c = await fileToCanvas(file); const r = await transform(c, file, i); return { name: r.name, blob: r.blob }; } });
+  // Several pictures at a time. fileTool asks for them in order; the rest are already on their way.
+  let jobs = null, stop = null, left = []; const bar = progressBar(); const busyRow = h('div', { class: 'stack', style: { display: 'none' } }, bar, h('div', { class: 'row' }, btn('Cancel', () => stop?.abort(), 'small ghost'))); const problems = h('div');
+  function start(files) { stop = new AbortController(); left = []; problems.replaceChildren(); const part = files.map(() => 0); const show = () => bar.set(part.reduce((a, b) => a + b, 0) / files.length); show(); busyRow.style.display = ''; const res = files.map(() => { let ok, no; const p = new Promise((a, b) => { ok = a; no = b; }); p.catch(() => { }); return { p, ok, no }; });
+    pool(files, async (f, i) => { try { if (stop.signal.aborted) throw new Error('Cancelled.'); const src = await input(f); let W = 0, H = 0; if (sized()) { const [d] = (await call('img.info', {}, [src])).meta; if (d.error) throw new Error(d.error); W = d.w; H = d.h; } const p = await plan(f, W, H, i); const r = await save(src, p.steps, p.out, p.marks, { signal: stop.signal, onProgress: v => { part[i] = v; show(); } }); if (r.meta.missed) left.push(`${f.name}: ${say(r.meta)}`); res[i].ok({ name: p.name(r.meta), blob: r.blob }); } catch (e) { if (files.length === 1 || stop.signal.aborted) res[i].no(e); else { left.push(e.message.includes(f.name) ? e.message : `${f.name}: ${e.message}`); res[i].ok(null); } } part[i] = 1; show(); }, (cfg.to || s.to) === 'avif' ? 1 : undefined).finally(() => { busyRow.style.display = 'none'; });
+    return res.map(r => r.p); }
+
+  const ft = fileTool(root, ctx, { accept: cfg.from ? cfg.accept : 'image/*', multiple: true, label: cfg.from ? `Choose ${cfg.fromLabel} images` : 'Choose images', controls: h('div', { class: 'stack' }, ctl, pvInfo, pv, busyRow), runLabel: { convert: 'Convert', compress: 'Compress', resize: 'Resize', rotate: 'Rotate', flip: 'Flip', cropratio: 'Crop', border: 'Add border', rounded: 'Round corners', circle: 'Crop to circle', watermark: 'Add watermark', strip: 'Remove metadata', pipeline: 'Process all' }[op] || 'Process', showBefore: true, zipName: `images-${op}.zip`,
+    onFiles: fs => { if (fs[0] !== firstFile) { firstFile = fs[0] || null; pic?.close(); pic = null; problems.replaceChildren(); } if (!firstFile) pv.style.display = 'none'; preview(); },
+    process: (file, i, files) => { if (!i) jobs = start(files); return jobs[i]; },
+    done: () => { if (left.length) problems.replaceChildren(err(left.join(' '))); } });
+  root.append(problems);
   vis();
-  if (op === 'strip') root.insertBefore(h('div', { class: 'note' }, 'Saving the pixels again drops EXIF, GPS location, camera details and other hidden data. The picture itself is unchanged apart from normal re-compression for JPG and WebP.'), root.firstChild);
-  if (op === 'convert' && cfg.to) canEncode(cfg.to).then(ok => { if (!ok) root.prepend(h('div', { class: 'err' }, `This browser cannot save ${cfg.to.toUpperCase()} files. Chrome and Edge can.`)); });
+  if (op === 'strip') root.insertBefore(h('div', { class: 'note' }, 'Takes out EXIF, GPS location, camera details and other hidden data. With "Same as original", JPG, PNG, WebP and GIF pictures are not saved again, so they lose no quality. Photos stored sideways are turned upright and saved at the quality you choose.'), root.firstChild);
 }

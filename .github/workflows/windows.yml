@@ -1,0 +1,203 @@
+# Builds the Windows installer and tests the installed app. Runs only when someone presses "Run workflow": the free minutes of a private repository are limited.
+name: Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: How much to test on Windows
+        type: choice
+        options: [smoke, full, none]
+        default: smoke
+      release:
+        description: Publish a release with the installer (needs tests)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        env:
+          TESTS: ${{ inputs.tests }}
+          RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $m = Select-String -Path Cargo.toml -Pattern '^version = "([0-9.]+)"' | Select-Object -First 1
+          if (-not $m) { throw 'No version in Cargo.toml.' }
+          $version = $m.Matches[0].Groups[1].Value
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ($env:RELEASE -eq 'true') {
+            if ($env:TESTS -eq 'none') { throw 'A release needs the smoke or full tests.' }
+            $tags = gh release list --limit 100 --json tagName --jq '.[].tagName'
+            if ($LASTEXITCODE -ne 0) { throw 'The list of releases could not be read.' }
+            if ($tags -contains "v$version") { throw "Release v$version exists already. Raise the version in Cargo.toml first." }
+          }
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'rustup failed.' }
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          cache-on-failure: true
+
+      - name: Get ffmpeg
+        run: ./scripts/get-ffmpeg.ps1
+
+      - name: Check ffmpeg and write the licence notices
+        run: |
+          $ff = 'src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe'
+          if (-not (Test-Path $ff)) { throw "$ff is missing." }
+          if (-not (Test-Path 'src-tauri/licenses/FFMPEG-LICENSE.txt')) { throw 'The ffmpeg licence is missing.' }
+          & $ff -hide_banner -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg does not start.' }
+          node src-tauri/tools/third-party.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'A licence needs a look.' }
+
+      - name: Build the installer
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci
+
+      - name: Find the installer
+        id: setup
+        run: |
+          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)." }
+          "path=$($setup[0].FullName)" >> $env:GITHUB_OUTPUT
+          "Installer: $($setup[0].Name), $([math]::Round($setup[0].Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - uses: actions/setup-python@v7
+        if: inputs.tests != 'none'
+        with:
+          python-version: '3.13'
+
+      - name: Get the test programs
+        if: inputs.tests != 'none'
+        run: |
+          npm install --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.66.1 node-poppler-win32@2.0.0 "@ffprobe-installer/win32-x64@5.1.0"
+          if ($LASTEXITCODE -ne 0) { throw 'npm failed.' }
+          python -m pip install --quiet pillow==13.0.0 numpy==2.5.3 pypdf==6.17.0 openpyxl==3.1.5
+          if ($LASTEXITCODE -ne 0) { throw 'pip failed.' }
+          New-Item -ItemType Directory -Force tools-bin, results | Out-Null
+          Copy-Item src-tauri/binaries/ffmpeg-x86_64-pc-windows-msvc.exe tools-bin/ffmpeg.exe
+          Copy-Item node_modules/@ffprobe-installer/win32-x64/ffprobe.exe tools-bin/
+          "$PWD/tools-bin" >> $env:GITHUB_PATH
+          "$PWD/node_modules/node-poppler-win32/src/lib/poppler/Library/bin" >> $env:GITHUB_PATH
+
+      - name: Test the engine
+        if: inputs.tests != 'none'
+        env:
+          TESTS: ${{ inputs.tests }}
+          OFFGRID_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
+        run: |
+          if ($env:TESTS -eq 'full') { cargo test --release --workspace --exclude offgrid --exclude testbridge }
+          else { cargo test --release -p og-core -p og-engine }
+
+      - name: Install it
+        if: inputs.tests != 'none'
+        env:
+          SETUP: ${{ steps.setup.outputs.path }}
+        run: |
+          $p = Start-Process -FilePath $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installer ended with $($p.ExitCode)." }
+          $dir = Join-Path $env:LOCALAPPDATA 'Offgrid'
+          foreach ($f in 'offgrid.exe', 'ffmpeg.exe', 'licenses/THIRD-PARTY-RUST.txt', 'licenses/THIRD-PARTY-SCREENS.txt', 'licenses/FFMPEG-LICENSE.txt') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f was not installed." }
+          }
+          $size = (Get-ChildItem $dir -Recurse | Measure-Object Length -Sum).Sum
+          "Installed: $([math]::Round($size / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Start the installed app
+        id: start
+        if: inputs.tests != 'none'
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 --use-fake-ui-for-media-stream --use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Offgrid\offgrid.exe'
+          $app = Start-Process -FilePath $exe -PassThru
+          $page = $null
+          foreach ($i in 1..60) {
+            Start-Sleep -Seconds 1
+            if ($app.HasExited) { throw "The app closed by itself with $($app.ExitCode)." }
+            try { $page = (Invoke-RestMethod http://127.0.0.1:9222/json/list -TimeoutSec 2) | Where-Object { $_.url -like 'https://tauri.localhost/*' } } catch { $page = $null }
+            if ($page) { break }
+          }
+          if (-not $page) { throw 'The app window did not open within a minute.' }
+          "Started: $($page.url)"
+
+      - name: Test the window
+        if: steps.start.outcome == 'success'
+        run: node tests/e2e/windows.mjs shell results/screens
+
+      - name: Test the tools
+        # Also after a failure in the step before, so one run shows everything. The run still counts as failed.
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        env:
+          TESTS: ${{ inputs.tests }}
+          CDP: http://127.0.0.1:9222
+          REPORT: results/tools.json
+        run: |
+          # sha256sum and bash, which a few tests use, come with Git.
+          $env:Path = "C:\Program Files\Git\usr\bin;$env:Path"
+          if ($env:TESTS -eq 'full') { $least = 500; node tests/functional.mjs *> results/tools.log }
+          else {
+            $least = 40
+            $pattern = (Get-Content tests/e2e/smoke.txt -Raw).Trim()
+            node tests/functional.mjs $pattern *> results/tools.log
+          }
+          Get-Content results/tools.log -Tail 60
+          # The exit code above is ignored on purpose: this reads the results, and fails if they are missing, too few, or bad.
+          node tests/e2e/windows.mjs verdict results/tools.json $least
+
+      - name: Close and remove the app
+        if: inputs.tests != 'none'
+        run: |
+          $app = Get-Process offgrid
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(15000)) { throw 'The app did not close.' }
+          $left = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'com.nithishramamourthy.offgrid\work') -ErrorAction SilentlyContinue)
+          if ($left.Count) { throw "Temporary files were left behind: $($left.Name -join ', ')" }
+          $p = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA 'Offgrid\uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          "The uninstaller ended with $($p.ExitCode)."
+
+      - name: Keep results and screenshots
+        if: always() && inputs.tests != 'none'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-results
+          path: results
+          retention-days: 3
+          if-no-files-found: warn
+
+      # Every step before this one has to have passed.
+      - name: Publish the release
+        if: success() && inputs.release && inputs.tests != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ steps.setup.outputs.path }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $sum = (Get-FileHash $env:SETUP -Algorithm SHA256).Hash.ToLower()
+          $notes = "Offgrid $env:VERSION for Windows 10 and 11 (64-bit).`n`nThe installer is not signed, so Windows may warn before it runs.`n`nSHA-256: $sum"
+          gh release create "v$env:VERSION" $env:SETUP --target $env:GITHUB_SHA --title "Offgrid $env:VERSION" --notes $notes

@@ -1,7 +1,8 @@
-// Direct browser-to-browser connections (WebRTC data channels) set up by swapping two short codes,
+// Direct connections between two computers (WebRTC data channels) set up by swapping two short codes,
 // by copy and paste or QR code. No server carries the data; a public STUN server only helps the two
-// devices find each other's network address.
+// devices find each other's network address. On the same network they connect without it, by their local addresses.
 import { h, btn, lib, toast, copy } from './ui.js';
+import { callMeta } from './native.js';
 
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -10,13 +11,22 @@ async function pack(desc) { const f = await lib.fflate(); return 'FB1.' + b64u(f
 async function unpack(code) { const f = await lib.fflate(); const m = String(code).trim().replace(/\s+/g, '').match(/FB1\.([\w-]+)/); if (!m) throw new Error('That does not look like a connection code.'); const o = JSON.parse(new TextDecoder().decode(f.inflateSync(unb64u(m[1])))); return { type: o.t, sdp: o.s }; }
 const gathered = pc => new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); const t = setTimeout(res, 4000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
 
+// The web view hides this computer's local addresses behind made-up names ending in .local, which many networks and firewalls cannot look up.
+// The person hands the code over themselves, so the real addresses go in next to those names, and two computers on one network find each other with no server at all.
+async function withLocal(desc) {
+  const hidden = /^a=candidate:(\S+) (\d+) (\S+) (\d+) (\S+\.local) (\d+) typ host(.*)$/gm; if (!hidden.test(desc.sdp)) return desc; hidden.lastIndex = 0;
+  let ips = []; try { ips = (await callMeta('files.addresses')).slice(0, 4); } catch { } if (!ips.length) return desc;
+  let k = 0; const sdp = desc.sdp.replace(hidden, (line, id, comp, proto, prio, name, port, rest) => [line, ...(proto.toLowerCase() === 'udp' ? ips.map(ip => `a=candidate:${90 + k++} ${comp} ${proto} ${prio} ${ip} ${port} typ host${rest}`) : [])].join('\r\n'));
+  return { type: desc.type, sdp };
+}
+
 // A connection: call host() or join(code); onOpen(channel) fires when the link is up.
 export function peer({ label = 'fb', onOpen, onClose, onState } = {}) { const pc = new RTCPeerConnection({ iceServers: ICE }); let ch = null;
   const wire = c => { ch = c; c.binaryType = 'arraybuffer'; c.onopen = () => onOpen?.(c); c.onclose = () => onClose?.(); };
   pc.ondatachannel = e => wire(e.channel); pc.onconnectionstatechange = () => { onState?.(pc.connectionState); if (['failed', 'closed'].includes(pc.connectionState)) onClose?.(); };
   return { pc, get channel() { return ch; },
-    async host() { wire(pc.createDataChannel(label, { ordered: true })); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); return pack(pc.localDescription); },
-    async join(code) { const d = await unpack(code); if (d.type !== 'offer') throw new Error('This is a reply code. Paste it on the device that started the connection.'); await pc.setRemoteDescription(d); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); return pack(pc.localDescription); },
+    async host() { wire(pc.createDataChannel(label, { ordered: true })); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); return pack(await withLocal(pc.localDescription)); },
+    async join(code) { const d = await unpack(code); if (d.type !== 'offer') throw new Error('This is a reply code. Paste it on the device that started the connection.'); await pc.setRemoteDescription(d); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); return pack(await withLocal(pc.localDescription)); },
     async finish(code) { const d = await unpack(code); if (d.type !== 'answer') throw new Error('This is a starting code. Paste the reply code from the other device.'); await pc.setRemoteDescription(d); },
     close() { try { pc.close(); } catch { } } }; }
 

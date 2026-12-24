@@ -7,4 +7,44 @@ publish.workspace = true
 og-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-
+# Archives. All pure Rust except zstd, whose C source is compiled by the compiler that Rust on Windows already needs.
+zip = { version = "9.10", default-features = false, features = ["aes-crypto", "bzip2", "deflate64", "deflate-flate2-zlib-rs", "lzma", "ppmd", "xz", "zstd"] }
+sevenz-rust2 = "0.30"
+tar = { version = "0.4.47", default-features = false }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
+zstd = { version = "0.14", default-features = false, features = ["arrays"] }
+# Hashes and encryption (RustCrypto).
+md-5 = "0.11"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+crc32fast = "1.5"
+pbkdf2 = "0.13"
+aes = "0.9"
+ctr = "0.10"
+ghash = "0.6"
+getrandom = "0.4"
+base64 = "0.23"
+# Keys. `rsa` has an open timing advisory (RUSTSEC-2023-0071) about decrypting and signing for someone who can time it; here it only writes out new keys on this computer.
+rsa = "0.10"
+crypto-primes = "0.7"
+crypto-bigint = { version = "0.7", features = ["alloc"] }
+rand_core = "0.10"
+p256 = "0.14"
+p384 = "0.14"
+p521 = "0.14"
+ed25519-dalek = "3"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+# The HTTP client: ring rather than aws-lc-rs because it needs no NASM or CMake on Windows; certificates are checked the way the operating system does.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "win-system-proxy", "gzip", "brotli"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+http = "1"
+# This computer: fonts, system facts, spreadsheets.
+fontdb = "0.24"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
+rust_xlsxwriter = "0.107"
+[dev-dependencies]
+base64 = "0.23"
+sevenz-rust2 = "0.30"

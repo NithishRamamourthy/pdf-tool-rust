@@ -1,5 +1,5 @@
 // Image to ASCII art: plain text, coloured HTML or a PNG of the text.
-import { h, btn, fileZone, makeCanvas, debounce, download, copy, outBox } from '../assets/js/ui.js';
+import { h, btn, fileZone, makeCanvas, debounce, download, copy, outBox, toast } from '../assets/js/ui.js';
 import { controls } from './_controls.js';
 import { fileToCanvas, encode } from '../assets/js/imgio.js';
 
@@ -23,7 +23,7 @@ export default function mount(root, ctx) {
     if (s.color) pre.innerHTML = res.cells.map(r => r.map(([c, R, G, B]) => c === ' ' ? ' ' : `<span style="color:rgb(${R},${G},${B})">${esc(c)}</span>`).join('')).join('\n'); else pre.textContent = res.text; prev.replaceChildren(pre); }, 60);
   const png = async () => { if (!res) return; const fs = 12; const lines = res.text.split('\n'); const [m, mx] = makeCanvas(1, 1); mx.font = `${fs}px monospace`; const cw = mx.measureText('M').width; const [c, x] = makeCanvas(Math.ceil(cw * s.cols + 24), fs * lines.length + 24); x.fillStyle = s.invert || s.color ? '#0b0b0f' : '#fff'; x.fillRect(0, 0, c.width, c.height); x.font = `${fs}px monospace`; x.textBaseline = 'top';
     res.cells.forEach((r, y) => r.forEach(([ch, R, G, B], X) => { if (ch === ' ') return; x.fillStyle = s.color ? `rgb(${R},${G},${B})` : s.invert ? '#e5e7eb' : '#111'; x.fillText(ch, 12 + X * cw, 12 + y * fs); })); download(await encode(c, 'png'), 'ascii-art.png'); };
-  const zone = fileZone({ accept: 'image/*', label: 'Choose an image', onFiles: async ([f]) => { img = await fileToCanvas(f, { maxPx: 1600 }); draw(); } });
+  const zone = fileZone({ accept: 'image/*', label: 'Choose an image', onFiles: async ([f]) => { try { img = await fileToCanvas(f, { maxPx: 1600 }); } catch (e) { return toast(e.message, 'bad'); } draw(); } });
   root.append(zone, ctl, prev, box, h('div', { class: 'row' }, btn('Copy text', () => res && copy(res.text), 'primary'), btn('Download .txt', () => res && download(res.text, 'ascii-art.txt', 'text/plain')), btn('Download coloured HTML', () => res && download(`<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000">${toHtml(res.cells)}`, 'ascii-art.html', 'text/html')), btn('Download PNG', png)));
   if (ctx.files?.length) zone.take(ctx.files);
 }

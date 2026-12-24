@@ -5,7 +5,7 @@ import { printHTML, htmlDoc } from '../assets/js/print.js';
 
 const SAMPLE = `# Welcome to the Markdown editor
 
-Write on the left and see the result on the right. Your text is **saved in this browser** as you type.
+Write on the left and see the result on the right. Your text is **saved on this computer** as you type.
 
 ## What works
 - Headings, *italic*, **bold**, ~~strikethrough~~ and \`inline code\`
@@ -15,7 +15,7 @@ Write on the left and see the result on the right. Your text is **saved in this 
 
 | Tool | Runs where |
 |------|------------|
-| Offgrid | Your browser |
+| Offgrid | This computer |
 
 \`\`\`js
 console.log('Code blocks too');

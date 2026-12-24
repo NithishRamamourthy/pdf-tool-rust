@@ -1,4 +1,4 @@
-// Audio and video tools. Audio editing runs on the Web Audio API; video work uses ffmpeg.wasm.
+// Audio and video tools. Rust and the ffmpeg program beside the app do the file work.
 import { t } from './_helpers.js';
 const C = 'media';
 const AUD = 'audio/*,video/*,.mp3,.wav,.ogg,.oga,.opus,.flac,.m4a,.aac,.wma,.aiff,.aif,.webm,.mp4';

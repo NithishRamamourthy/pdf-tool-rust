@@ -1,12 +1,13 @@
 // SVG backgrounds, seamless patterns, noise textures and placeholder images.
-import { h, btn, download, toBlob, makeCanvas, copy, outBox, debounce } from '../assets/js/ui.js';
+import { h, btn, download, makeCanvas, copy, outBox, debounce } from '../assets/js/ui.js';
 import { controls } from './_controls.js';
+import { encode } from '../assets/js/imgio.js';
 import * as K from '../assets/js/color.js';
 
 function prng(seed) { let a = seed >>> 0 || 1; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const f1 = v => +v.toFixed(1);
 const lerpHex = (a, b, t) => K.hex(K.mix(K.parse(a), K.parse(b), t));
-async function svgPng(svg, w, hh) { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode(); const [c, x] = makeCanvas(w, hh); x.drawImage(img, 0, 0, w, hh); return toBlob(c); }
+async function svgFile(svg, w, hh, fmt) { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode(); const [c, x] = makeCanvas(w, hh); x.drawImage(img, 0, 0, w, hh); return encode(c, fmt, .92); }
 
 // ---- backgrounds ----
 function smoothPath(pts) { let d = `M${f1(pts[0][0])},${f1(pts[0][1])}`; for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2; d += `C${f1(p1[0] + (p2[0] - p0[0]) / 6)},${f1(p1[1] + (p2[1] - p0[1]) / 6)} ${f1(p2[0] - (p3[0] - p1[0]) / 6)},${f1(p2[1] - (p3[1] - p1[1]) / 6)} ${f1(p2[0])},${f1(p2[1])}`; } return d; }
@@ -96,11 +97,9 @@ export default function mount(root, ctx) {
   const deb = debounce(draw, mode === 'noise' ? 120 : 30);
   const ctl = controls(SPEC[mode], s, deb);
   const dl = async (fmt) => { const name = { background: 'background', pattern: 'pattern-tile', noise: 'noise', placeholder: 'placeholder' }[mode];
-    if (blobGet.canvas) return download(await toBlob(blobGet.canvas), name + '.png');
+    if (blobGet.canvas) return download(await encode(blobGet.canvas, 'png'), name + '.png');
     if (fmt === 'svg') return download(blobGet.svg, name + '.svg', 'image/svg+xml');
-    const w = blobGet.w || s.w, hh = blobGet.hh || s.hgt; const scale = mode === 'pattern' ? 2 : 1; const b = await svgPng(blobGet.svg, w * scale, hh * scale);
-    if (fmt === 'png') return download(b, name + '.png');
-    const img = new Image(); img.src = URL.createObjectURL(b); await img.decode(); const [c, x] = makeCanvas(img.width, img.height); x.drawImage(img, 0, 0); download(await toBlob(c, 'image/' + fmt, .92), name + '.' + (fmt === 'jpeg' ? 'jpg' : fmt)); };
+    const w = blobGet.w || s.w, hh = blobGet.hh || s.hgt; const scale = mode === 'pattern' ? 2 : 1; download(await svgFile(blobGet.svg, w * scale, hh * scale, fmt), name + '.' + (fmt === 'jpeg' ? 'jpg' : fmt)); };
   const actions = h('div', { class: 'row center' },
     mode !== 'placeholder' ? btn('Randomise', () => { s.seed = Math.floor(Math.random() * 1e9); draw(); }) : null,
     mode === 'placeholder' ? btn('Download', () => dl(s.fmt), 'primary') : mode === 'noise' ? btn('Download PNG', () => dl('png'), 'primary') : [btn('Download SVG', () => dl('svg'), 'primary'), btn('Download PNG', () => dl('png'))],

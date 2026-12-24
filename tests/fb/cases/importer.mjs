@@ -1,0 +1,10 @@
+// Making PDFs from an editor, e-books and TIFF files.
+const make = async (t, file, label = 'Make PDF') => { if (file) await t.upload(file); const r = await t.download(t.button(label)); await t.noErrors(); t.eq(r.ext, 'pdf', 'type'); return r; };
+export default {
+  'create-pdf': async t => { await t.page.evaluate(() => localStorage.removeItem('fb.t.fb.create.draft')); await t.open('create-pdf'); const ed = t.page.locator('.rte'); await ed.click(); await t.page.keyboard.press('Control+a'); await t.page.keyboard.type('Meeting notes'); await t.click('H1', 100); await t.page.keyboard.press('End'); await t.page.keyboard.press('Enter'); await t.click('¶', 100);
+    await t.page.keyboard.type('We agreed on '); await t.click('B', 50); await t.page.keyboard.type('three'); await t.click('B', 50); await t.page.keyboard.type(' actions.'); await t.page.keyboard.press('Enter'); await t.click('• List', 100); await t.page.keyboard.type('Book the room'); await t.page.keyboard.press('Enter'); await t.page.keyboard.type('Send the agenda');
+    const html = await ed.innerHTML(); t.has(html, '<h1>', '<b>three</b>', '<li>'); const r = await make(t, null, 'Save as PDF'); t.has(r.pageText[0], 'Meeting notes', 'three actions', 'Send the agenda'); await t.open('create-pdf'); t.has(await t.page.locator('.rte').innerText(), 'Send the agenda'); return r.pageText[0].slice(0, 120); },
+  'ebook-to-pdf': async t => { const r = await make(t, 'book.epub'); t.has(r.pageText.join(' '), 'Chapter One', 'ninety steps', 'Chapter Two', 'rain'); t.ok(r.pages >= 2, 'pages');
+    await t.open('ebook-to-pdf'); const m = await make(t, 'book.mobi'); t.has(m.pageText.join(' '), 'Harbour Notes', 'six in the morning', 'Second part'); return `${r.pages} pages from EPUB, ${m.pages} from MOBI`; },
+  'tiff-to-pdf': async t => { await t.upload(['pages.tif', 'fax.tif']); const r = await make(t); t.eq(r.pages, 3, 'pages'); t.near(r.sizes[1][0], 850 * 72 / 150, 2, 'page 2 width from 150 dpi'); t.near(r.sizes[2][0], 850 * 72 / 200, 2, 'fax page width from 200 dpi'); return JSON.stringify(r.sizes); },
+};

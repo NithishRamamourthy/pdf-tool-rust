@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made for Offgrid's tests -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="120" viewBox="0 0 200 120">
+  <metadata>test fixture</metadata>
+  <title>Offgrid icon</title>
+  <g id="layer1">
+    <rect x="0" y="0" width="200" height="120" fill="#ffffff"/>
+    <circle cx="60" cy="60" r="40" fill="#1e5ac8" stroke="#000000" stroke-width="0"/>
+    <path d="M 120.000 20.000 L 180.000 20.000 L 180.000 100.000 L 120.000 100.000 Z" fill="#f2b33d"/>
+  </g>
+</svg>

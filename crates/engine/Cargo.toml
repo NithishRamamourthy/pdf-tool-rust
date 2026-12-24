@@ -1,0 +1,23 @@
+[package]
+name = "og-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[features]
+default = ["pdf", "pdfx", "docs", "img", "files", "media"]
+pdf = ["dep:og-pdf"]
+pdfx = ["dep:og-pdfx"]
+docs = ["dep:og-docs"]
+img = ["dep:og-img"]
+files = ["dep:og-files"]
+media = ["dep:og-media"]
+[dependencies]
+og-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+og-pdf = { workspace = true, optional = true }
+og-pdfx = { workspace = true, optional = true }
+og-docs = { workspace = true, optional = true }
+og-img = { workspace = true, optional = true }
+og-files = { workspace = true, optional = true }
+og-media = { workspace = true, optional = true }

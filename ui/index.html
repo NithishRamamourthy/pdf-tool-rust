@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offgrid</title>
+<meta name="description" content="Offgrid is a private toolbox of image, PDF, media, data and developer tools that run on this computer. Nothing is uploaded.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/app.css">
+<script>
+  // Apply the saved theme before first paint.
+  try { const t = localStorage.getItem('og.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="Offgrid home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="2" y="2" width="28" height="28" rx="7" class="bm-bg"/>
+      <g class="bm-dots">
+        <circle cx="10" cy="10" r="2.2"/><circle cx="16" cy="10" r="2.2"/><circle cx="22" cy="10" r="2.2"/>
+        <circle cx="10" cy="16" r="2.2"/><circle cx="16" cy="16" r="2.2"/>
+        <circle cx="10" cy="22" r="2.2"/><circle cx="16" cy="22" r="2.2"/><circle cx="22" cy="22" r="2.2"/>
+      </g>
+      <circle cx="25.5" cy="15" r="3.2" class="bm-lit"/>
+    </svg>
+    <span class="brand-name">Offgrid</span>
+  </a>
+  <nav class="topnav" id="topnav"></nav>
+  <div class="top-actions">
+    <button class="search-trigger" id="searchBtn" type="button">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4"/></svg>
+      <span>Search tools</span><kbd id="kbdHint">Ctrl K</kbd>
+    </button>
+    <a class="icon-btn" href="#/settings" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>
+    </a>
+    <button class="icon-btn" id="themeBtn" type="button" title="Switch light or dark">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7 5.5 5.5 0 0 1-7-7z"/></svg>
+    </button>
+  </div>
+</header>
+<main id="app" tabindex="-1"></main>
+<footer class="footer">
+  <span>Offgrid runs on this computer. Files you open here are not uploaded.</span>
+  <span id="footCount"></span>
+</footer>
+<div id="palette" class="palette" hidden>
+  <div class="palette-box" role="dialog" aria-label="Search tools">
+    <input id="paletteInput" type="search" placeholder="Find a tool, e.g. merge pdf, jwt, resize…" autocomplete="off" spellcheck="false">
+    <ul id="paletteList" role="listbox"></ul>
+    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>
+  </div>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="globalDrop" class="global-drop" hidden><div>Drop files to find a tool for them</div></div>
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

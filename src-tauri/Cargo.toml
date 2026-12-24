@@ -19,6 +19,7 @@ og-engine = { workspace = true }
 serde_json = { workspace = true }
 # custom-protocol: always run on the bundled screens, never on a dev server.
 tauri = { version = "2", features = ["custom-protocol"] }
-tauri-plugin-dialog = "2"
+# Save and folder windows. Used directly, because tauri-plugin-dialog also replaces the page's own alert() and confirm() with calls the page may not make.
+rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-controls-v6"] }
 tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"

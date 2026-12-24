@@ -59,7 +59,7 @@ async function freshPage() {
   // A new connection drops what the last test set up on the page (fake clocks, start-up scripts); its storage goes too.
   if (CDP) { await browser.close().catch(() => { }); await attach(); await page.evaluate(async () => { localStorage.clear(); sessionStorage.clear(); for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }); return; }
   if (context) await context.close().catch(() => { });
-  context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] }); page = await context.newPage(); hook(page);
+  context = await browser.newContext({ viewport: { width: +(process.env.VW || 1280), height: +(process.env.VH || 900) }, permissions: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] }); page = await context.newPage(); hook(page);
 }
 /** Do something that saves a file, and get the file the engine wrote: { path, asked (the name the tool gave it) }. */
 async function saved(pg, act, timeout = 120000) {

@@ -1,0 +1,6 @@
+# Test samples and bundled files must stay exactly as they are, on Windows too.
+tests/** -text
+ui/vendor/** -text
+crates/**/testdata/** -text
+crates/**/tests/data/** -text
+*.wasm binary

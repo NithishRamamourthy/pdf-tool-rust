@@ -14,7 +14,7 @@ t=datetime.fromisoformat(sys.argv[1])
 out={}
 for z in json.loads(sys.argv[2]):
   l=t.astimezone(ZoneInfo(z)); o=int(l.utcoffset().total_seconds()//60)
-  out[z]={'hm':l.strftime('%-I:%M'),'ampm':l.strftime('%p').lower(),'day':l.strftime('%a %-d %b'),'off':'UTC%s%02d:%02d'%('+' if o>=0 else '−',abs(o)//60,abs(o)%60)}
+  out[z]={'hm':l.strftime('${process.platform === 'win32' ? '%#' : '%-'}I:%M'),'ampm':l.strftime('%p').lower(),'day':l.strftime('%a ${process.platform === 'win32' ? '%#' : '%-'}d %b'),'off':'UTC%s%02d:%02d'%('+' if o>=0 else '−',abs(o)//60,abs(o)%60)}
 print(json.dumps(out))`, iso, JSON.stringify(zones)));
 const localToUtc = (date, time, zone) => py(`import sys
 from datetime import datetime,timezone

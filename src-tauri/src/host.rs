@@ -1,13 +1,12 @@
 //! What only the desktop can do: folders, the save and folder windows, Explorer, and finding the bundled ffmpeg.
 use og_engine::Host;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, WebviewWindow, Wry};
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+use rfd::FileDialog;
+use tauri::{AppHandle, Manager};
 
 pub struct Desktop(pub AppHandle);
 impl Desktop {
-    fn window(&self) -> Option<WebviewWindow> { self.0.get_webview_window("main") }
-    fn dialog(&self) -> FileDialogBuilder<Wry> { let d = self.0.dialog().file(); match self.window() { Some(w) => d.set_parent(&w), None => d } }
+    fn dialog(&self) -> FileDialog { let d = FileDialog::new(); match self.0.get_webview_window("main") { Some(w) => d.set_parent(&w), None => d } }
 }
 // The engine calls these on a worker thread, never on the window's own, so waiting for an answer here is fine.
 impl Host for Desktop {
@@ -16,9 +15,9 @@ impl Host for Desktop {
         let mut d = self.dialog().set_title("Save file").set_file_name(name).set_directory(dir);
         // With a file type set, Windows adds the ending when someone types a name without one.
         if let Some(e) = Path::new(name).extension().and_then(|e| e.to_str()) { d = d.add_filter(format!("{} file", e.to_uppercase()), &[e]).add_filter("All files", &["*"]); }
-        d.blocking_save_file()?.into_path().ok()
+        d.save_file()
     }
-    fn pick_folder(&self) -> Option<PathBuf> { self.dialog().set_title("Choose a folder").blocking_pick_folder()?.into_path().ok() }
+    fn pick_folder(&self) -> Option<PathBuf> { self.dialog().set_title("Choose a folder").pick_folder() }
     fn reveal(&self, path: &Path) { if tauri_plugin_opener::reveal_item_in_dir(path).is_err() { if let Some(d) = path.parent() { let _ = tauri_plugin_opener::open_path(d, None::<&str>); } } }
     /// Programs and scripts (say, out of someone's ZIP) are shown in their folder, not started.
     fn open(&self, path: &Path) { if runs(path) || tauri_plugin_opener::open_path(path, None::<&str>).is_err() { self.reveal(path) } }

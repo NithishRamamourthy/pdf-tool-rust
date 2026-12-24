@@ -59,3 +59,8 @@ The screens are packed into the program, so build again after changing `ui/`. Th
 ## Icon and licences
 
 `python3 src-tauri/tools/make-icons.py` draws the icons. `node src-tauri/tools/third-party.mjs` lists every crate and library with its licence text, and stops on a licence that can't be shipped (GPL, LGPL, AGPL). ffmpeg is a separate program next to the app with its own licence, `src-tauri/licenses/FFMPEG-LICENSE.txt`.
+
+## Worth doing later
+
+- `ui/vendor/xlsx.full.min.js` is SheetJS 0.18.5, the last version on npm. It has published advisories about spreadsheets made to attack it (CVE-2023-30533 and CVE-2024-22363). It runs only when a spreadsheet is opened, in a page that can't reach the internet. Newer versions come from sheetjs.com: replace the file with one of those.
+- The installer isn't signed. A code-signing certificate would stop the SmartScreen warning.

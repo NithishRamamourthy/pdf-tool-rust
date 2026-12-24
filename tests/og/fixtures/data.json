@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1,
+    "name": "Ana Silva",
+    "city": "Sydney",
+    "score": 92.5
+  },
+  {
+    "id": 2,
+    "name": "Ben Ong",
+    "city": "Perth",
+    "score": 78.0
+  },
+  {
+    "id": 3,
+    "name": "Chen Wei",
+    "city": "Sydney",
+    "score": null
+  },
+  {
+    "id": 4,
+    "name": "Dana Kim",
+    "city": "Melbourne",
+    "score": 88.0
+  }
+]

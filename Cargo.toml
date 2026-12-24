@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+default-members = ["crates/engine", "crates/testbridge"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+og-core = { path = "crates/core" }
+og-pdf = { path = "crates/pdf" }
+og-pdfx = { path = "crates/pdfx" }
+og-docs = { path = "crates/docs" }
+og-img = { path = "crates/img" }
+og-files = { path = "crates/files" }
+og-media = { path = "crates/media" }
+og-engine = { path = "crates/engine", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lopdf = "0.48"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "ico", "tiff", "webp"] }
+
+# Fast enough to try things while developing, without optimising our own crates fully.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

@@ -1,0 +1,17 @@
+[package]
+name = "testbridge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+[features]
+default = ["all"]
+all = ["pdf", "pdfx", "docs", "img", "files", "media"]
+pdf = ["og-engine/pdf"]
+pdfx = ["og-engine/pdfx"]
+docs = ["og-engine/docs"]
+img = ["og-engine/img"]
+files = ["og-engine/files"]
+media = ["og-engine/media"]
+[dependencies]
+og-engine = { workspace = true }
+tiny_http = "0.12"

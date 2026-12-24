@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', code, ...args]).toString().trim();
+const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-X', 'utf8', '-c', code, ...args]).toString().trim();
 // Python's sums for one document. kind: qp (qty × price), exp (amounts), ts (timesheet).
 const expected = spec => JSON.parse(py(`import json,sys
 from decimal import Decimal as D, ROUND_HALF_UP
@@ -60,7 +60,7 @@ const everywhere = async (t, strings) => {
   const plain = html.text.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').toLowerCase();
   const lo = x => x.replace(/\s+/g, ' ').toLowerCase();
   // A string starting with ~ is the rotated stamp, which PDF text extraction breaks up, so it is checked in the preview and HTML only.
-  for (let s of strings) { const stamp = s.startsWith('~'); s = s.replace(/^~/, ''); t.has(lo(pv), s.toLowerCase()); t.has(plain, s.toLowerCase()); if (!stamp) t.has(lo(pdf.text), s.toLowerCase()); }
+  for (let s of strings) { const stamp = s.startsWith('~'); s = s.replace(/^~/, ''); t.has(lo(pv), s.toLowerCase()); t.has(plain, s.toLowerCase()); if (!stamp) t.has(lo(pdf.text).replace(/ /g, ''), s.toLowerCase().replace(/\s/g, '')); } // spaced-out labels come back from a PDF with gaps in odd places
   t.lacks(html.text, /https?:\/\//, 'no online links in the saved page');
   return { pv, html, pdf };
 };

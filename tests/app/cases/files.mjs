@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const FX = n => path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '../../og/fixtures', n);
 const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-const py = (code, ...args) => execFileSync(PY, ['-I', '-c', code, ...args]).toString().trim();
+const py = (code, ...args) => execFileSync(PY, ['-I', '-X', 'utf8', '-c', code, ...args]).toString().trim();
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'og-'));
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const zipFiles = f => JSON.parse(py(`import zipfile,sys,json
@@ -61,7 +61,7 @@ z=zipfile.ZipFile(sys.argv[2],'w',8); z.writestr('zeros',b'0'*1000000); z.close(
   },
   'zip-creator': async t => {
     const d = dir(); const a = path.join(d, 'when.txt'); fs.writeFileSync(a, 'hello\n'.repeat(300)); const at = new Date(2021, 5, 7, 8, 9, 10); fs.utimesSync(a, at, at);
-    await t.upload([a, FX('photo.png')]); let r = await t.download('Create ZIP'); const z = zipFiles(r.file); t.eq(Object.keys(z).join(), 'when.txt,photo.png'); const local = await t.page.evaluate(ms => { const x = new Date(ms); return [x.getFullYear(), x.getMonth() + 1, x.getDate(), x.getHours(), x.getMinutes(), x.getSeconds()]; }, at.getTime()); t.eq(z['when.txt'][1].join(), local.join(), 'date kept'); execFileSync('unzip', ['-tq', r.file]);
+    await t.upload([a, FX('photo.png')]); let r = await t.download('Create ZIP'); const z = zipFiles(r.file); t.eq(Object.keys(z).join(), 'when.txt,photo.png'); const local = await t.page.evaluate(ms => { const x = new Date(ms); return [x.getFullYear(), x.getMonth() + 1, x.getDate(), x.getHours(), x.getMinutes(), x.getSeconds()]; }, at.getTime()); t.eq(z['when.txt'][1].join(), local.join(), 'date kept'); process.platform === 'win32' ? py(`import zipfile,sys\nassert zipfile.ZipFile(sys.argv[1]).testzip() is None`, r.file) : execFileSync('unzip', ['-tq', r.file]);
     await t.fill('Kind of archive', 'tgz'); r = await t.download('Create TAR.GZ'); t.eq(r.name, 'archive.tar.gz'); t.eq(py(`import tarfile,sys\nt=tarfile.open(sys.argv[1],'r:gz'); m=t.getmembers(); print(m[0].name,m[0].size,m[0].mtime,len(m),t.extractfile(m[0]).read()[:6])`, r.file), `when.txt 1800 ${at.getTime() / 1000} 2 b'hello\\n'`);
     await t.upload(big()); await t.fill('Kind of archive', 'zip'); await t.fill('Compression', '1'); r = await t.download('Create ZIP'); t.eq(py(`import zipfile,sys,hashlib\nprint(hashlib.sha256(zipfile.ZipFile(sys.argv[1]).read('big.bin')).hexdigest())`, r.file), sha(fs.readFileSync(big())), '40 MB file');
   },

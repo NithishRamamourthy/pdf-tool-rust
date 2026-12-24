@@ -3,7 +3,7 @@
 // and timers run on a fake clock so seconds can be skipped exactly.
 import { execFileSync } from 'node:child_process';
 
-const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', code, ...args]).toString().trim();
+const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-X', 'utf8', '-c', code, ...args]).toString().trim();
 const pyMath = exprs => JSON.parse(py(`import math,json,sys
 print(json.dumps([eval(e,{'__builtins__':{}},vars(math)) for e in json.loads(sys.argv[1])]))`, JSON.stringify(exprs)));
 // Local time and offset of a UTC instant in each zone, from Python.

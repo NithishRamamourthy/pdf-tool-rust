@@ -47,7 +47,8 @@ async function restartApp() {
   await new Promise(r => setTimeout(r, 2500)); spawn(process.env.APP, [], { detached: true, stdio: 'ignore' }).unref();
   for (let i = 0; ; i++) { await new Promise(r => setTimeout(r, 1500)); try { await within(10000, 'Connecting', attach()); await page.waitForSelector('.card', { timeout: 10000 }); return; } catch (e) { if (i > 20) throw new Error('The app did not come back: ' + e.message); } }
 }
-async function attach() { browser = await chromium.connectOverCDP(CDP); context = browser.contexts()[0]; page = context.pages()[0]; if (!page) throw new Error('The app has no window.'); hook(page); }
+async function attach() { browser = await chromium.connectOverCDP(CDP); context = browser.contexts()[0]; page = context.pages()[0]; if (!page) throw new Error('The app has no window.'); hook(page);
+  await page.addInitScript(() => { window.print = () => { try { top.__printed = (top.__printed || 0) + 1; } catch { } }; }); } // the real print window would wait for a person
 function hook(page) {
   page.on('pageerror', e => pageErrors.push(String(e.message || e)));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_FILE_NOT_FOUND|net::ERR_|Failed to load resource/.test(m.text())) pageErrors.push('console: ' + m.text()); });
@@ -92,7 +93,10 @@ function helpers(id) {
     async upload(names, nth = 0) {
       names = [].concat(names).map(n => path.isAbsolute(n) ? n : FX(n));
       const zone = body().locator('.fz').filter({ visible: true }).nth(nth);
-      await zone.locator('input[type=file]').setInputFiles(names);
+      const el = zone.locator('input[type=file]');
+      // Over a debugging port Playwright sends files as text, which takes a minute for a big one; the browser can open them by path itself.
+      if (CDP && names.every(n => fs.statSync(n).isFile()) && names.some(n => fs.statSync(n).size > 4e6)) { const cdp = await context.newCDPSession(page); const mark = 'f' + Date.now(); await el.evaluate((e, m) => { window[m] = e; }, mark); const { result } = await cdp.send('Runtime.evaluate', { expression: `window.${mark}` }); await cdp.send('DOM.setFileInputFiles', { files: names, objectId: result.objectId }); await cdp.detach(); }
+      else await el.setInputFiles(names);
       await page.waitForTimeout(600);
     },
     async type(text, nth = 0) { const ta = body().locator('textarea:not([readonly])').filter({ visible: true }).nth(nth); await ta.fill(text); await page.waitForTimeout(450); },
@@ -152,7 +156,7 @@ function helpers(id) {
       return t.inspect(d.path, d.asked, opts);
     },
     async inspect(file, name = path.basename(file), opts = {}) {
-      const buf = fs.readFileSync(file);
+      const whole = fs.readFileSync(file); const buf = CDP && whole.length > 8e6 && !/\.(pdf|zip|png|jpe?g|webp|gif|wav|mp[34]|webm|docx|xlsx|pptx)$/i.test(name) ? whole.subarray(0, 1e6) : whole; // enough to recognise it
       const info = await page.evaluate(async ([b64, name, opts]) => {
         const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
         const { detect } = await import('./assets/js/magic.js');
@@ -175,8 +179,8 @@ function helpers(id) {
         return r;
       }, [buf.toString('base64'), name, opts]);
       if (info.ext === 'pdf') { const { PDFDocument } = pdfLib; // read here, not in the page: the app itself has no need of this library
-        try { const doc = await PDFDocument.load(buf, { ignoreEncryption: true, updateMetadata: false }); info.pages = doc.getPageCount(); info.sizes = doc.getPages().map(p => p.getSize()).map(s => [Math.round(s.width), Math.round(s.height)]); info.rotations = doc.getPages().map(p => p.getRotation().angle); info.title = doc.getTitle(); info.author = doc.getAuthor(); try { info.fields = doc.getForm().getFields().length; } catch { info.fields = -1; } } catch (e) { info.pdfError = e.message; } }
-      info.file = file;
+        try { const doc = await PDFDocument.load(whole, { ignoreEncryption: true, updateMetadata: false }); info.pages = doc.getPageCount(); info.sizes = doc.getPages().map(p => p.getSize()).map(s => [Math.round(s.width), Math.round(s.height)]); info.rotations = doc.getPages().map(p => p.getRotation().angle); info.title = doc.getTitle(); info.author = doc.getAuthor(); try { info.fields = doc.getForm().getFields().length; } catch { info.fields = -1; } } catch (e) { info.pdfError = e.message; } }
+      info.file = file; info.size = whole.length;
       return info;
     },
     // Open another tool in the same test (for round trips such as encrypt then decrypt).
@@ -211,7 +215,7 @@ for (const { id, suite, fn: test } of list) {
   const run = async () => {
     pageErrors.length = 0; let status = 'PASS', detail = '';
     try {
-      const open = async () => { await freshPage(); await page.goto(base + '#/t/' + id); await page.reload(); };
+      const open = async () => { await freshPage(); await page.goto(base + '#/t/' + id); pageErrors.length = 0; await page.reload(); }; // a new connection repeats the last test's errors, so forget those
       if (CDP) try { await within(25000, 'Opening the page', open()); } catch (e) { console.log('      ' + norm(e.message).slice(0, 200)); await restartApp(); await within(40000, 'Opening the page', open()); } else await open();
       await page.waitForSelector('.tool-body');
       await page.waitForFunction(() => !document.querySelector('.tool-body .spin') || document.querySelector('.tool-body .err'), null, { timeout: 20000 }).catch(() => { });

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
-const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', code, ...args], { maxBuffer: 1 << 26 }).toString().trim();
+const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-X', 'utf8', '-c', code, ...args], { maxBuffer: 1 << 26 }).toString().trim();
 
 // ---------- QR ----------
 const readQR = (t, file) => t.page.evaluate(async b64 => {

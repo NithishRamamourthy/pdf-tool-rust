@@ -22,7 +22,10 @@ root[NameObject('/Resources')]=res; root[NameObject('/MediaBox')]=ArrayObject([N
 w.write(sys.argv[2])`, t.FX('doc.pdf'), f); return f; };
 const page = async (t, pi) => { const el = t.page.locator(`.tool-body [data-pi="${pi}"]`); await el.waitFor(); await el.evaluate(e => e.scrollIntoView({ block: 'center' })); await t.wait(300); return el; };
 const click = async (t, pi, fx, fy) => { const bb = await (await page(t, pi)).boundingBox(); await t.page.mouse.click(bb.x + bb.width * fx, bb.y + Math.min(bb.height * fy, 500)); };
-const drag = async (t, pi, a, b, c, d) => { const bb = await (await page(t, pi)).boundingBox(); await t.page.mouse.move(bb.x + bb.width * a, bb.y + bb.height * b); await t.page.mouse.down(); await t.page.mouse.move(bb.x + bb.width * c, bb.y + bb.height * d, { steps: 5 }); await t.page.mouse.up(); await t.wait(100); };
+const drag = async (t, pi, a, b, c, d) => { const el = await page(t, pi);
+  // The app's window can be too small to show the whole page: bring the part to drag over to the middle of it.
+  await el.evaluate((e, mid) => { const r = e.getBoundingClientRect(); let p = e.parentElement; const dy = () => e.getBoundingClientRect().top + r.height * mid - innerHeight / 2; for (; p; p = p.parentElement) p.scrollTop += dy(); }, (b + d) / 2); await t.wait(150);
+  const bb = await el.boundingBox(); await t.page.mouse.move(bb.x + bb.width * a, bb.y + bb.height * b); await t.page.mouse.down(); await t.page.mouse.move(bb.x + bb.width * c, bb.y + bb.height * d, { steps: 5 }); await t.page.mouse.up(); await t.wait(100); };
 // Share of dark pixels in a box (fractions) of a page, drawn by poppler as it is shown.
 const dark = (f, n, box) => +py(`import sys,subprocess
 from PIL import Image

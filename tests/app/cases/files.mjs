@@ -109,7 +109,7 @@ z=zipfile.ZipFile(sys.argv[2],'w',8); z.writestr('zeros',b'0'*1000000); z.close(
       await send('/pic'); t.eq((await t.image()).w, 640); const d = await t.download('Save body'); t.ok(fs.readFileSync(d.file).equals(fs.readFileSync(FX('photo.png'))), 'body saved byte for byte'); t.eq(d.name, 'pic.png');
       await t.fill('Give up after', 1); await send('/slow'); t.has((await t.errors()).join(), 'no complete answer within 1 second'); await t.fill('URL', 'file:///etc/passwd'); await t.click('Send request'); await t.waitText(/should start with http/);
     } finally { srv.close(); srv.closeAllConnections?.(); }
-    await send('/data'); t.has((await t.errors()).join(), 'Nothing is answering');
+    await t.fill('Give up after', 20); await send('/data'); t.has((await t.errors()).join(), 'Nothing is answering');
   },
   'font-preview': async t => {
     await t.upload(FX('../../../ui/vendor/fonts/caveat-latin-700-normal.woff2')); await t.wait(600); t.has(await t.text(), 'caveat-latin-700-normal (your file)');
@@ -117,7 +117,7 @@ z=zipfile.ZipFile(sys.argv[2],'w',8); z.writestr('zeros',b'0'*1000000); z.close(
   },
   'browser-info': async t => {
     await t.waitText(/Processor/); const s = await t.stats(); const real = await t.page.evaluate(() => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, w: innerWidth, h: innerHeight, sw: screen.width, sh: screen.height }));
-    t.eq(s.Window, `${real.w}×${real.h}`); t.eq(s.Screen, `${real.sw}×${real.sh}`); t.has(s.Language, real.lang); t.eq(s['Time zone'], real.tz); t.eq(s['CPU threads'], String(os.cpus().length)); t.has(s.Processor, os.cpus()[0].model.trim().slice(0, 10)); t.has(s.Memory, (os.totalmem() / 2 ** 30).toFixed(1)); t.eq(s['Computer name'], os.hostname()); t.has(s['Web view'], /\d/); t.has(await t.text(), 'WebAssembly ✓ Yes', 'Web Crypto ✓ Yes'); t.lacks(await t.text(), 'Cookies', 'Do Not Track');
+    t.eq(s.Window, `${real.w}×${real.h}`); t.eq(s.Screen, `${real.sw}×${real.sh}`); t.has(s.Language, real.lang); t.eq(s['Time zone'], real.tz); t.eq(s['CPU threads'], String(os.cpus().length)); t.has(s.Processor, os.cpus()[0].model.trim().slice(0, 10)); const gb = os.totalmem() / 2 ** 30, shown = parseFloat(s.Memory); t.ok(Math.abs(shown - gb) < .06, `memory shown as ${s.Memory}, really ${gb}`); t.eq(s['Computer name'], os.hostname()); t.has(s['Web view'], /\d/); t.has(await t.text(), 'WebAssembly ✓ Yes', 'Web Crypto ✓ Yes'); t.lacks(await t.text(), 'Cookies', 'Do Not Track');
   },
   'csv-studio': async t => {
     // Dates, money and percentages come in as Excel shows them, and go out as real numbers.

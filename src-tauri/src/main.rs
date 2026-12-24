@@ -57,7 +57,6 @@ const SANDBOX_CSP: &str = include_str!("sandbox.csp");
 
 fn main() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .register_uri_scheme_protocol("sandbox", |_, _| {
             tauri::http::Response::builder().header("Content-Type", "text/html; charset=utf-8").header("Content-Security-Policy", SANDBOX_CSP).header("X-Content-Type-Options", "nosniff").body(Cow::Borrowed(SANDBOX_PAGE.as_bytes())).unwrap()

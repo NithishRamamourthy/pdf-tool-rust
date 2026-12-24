@@ -18,6 +18,9 @@ export const CHECKS = [
     return { ops: ops.length, set, others };
   }, judge: r => { const open = Object.entries(r.others).filter(([, v]) => v === 'ALLOWED'); need(!open.length, 'the page may use ' + open.map(o => o[0])); need(r.set.version, 'no version'); return `${r.ops} operations, version ${r.set.version}, ffmpeg ${r.set.ffmpeg}, saves in ${r.set.defaultDir}`; } },
 
+  { name: "the page's own yes/no boxes are the web view's", page: async () => ['alert', 'confirm', 'prompt'].map(k => [k, /\[native code\]/.test(Function.prototype.toString.call(window[k]))]),
+    judge: r => { const bad = r.filter(([, ok]) => !ok); need(!bad.length, 'replaced: ' + bad.map(b => b[0])); return 'alert, confirm and prompt'; } },
+
   { name: 'a small file is saved', page: async () => {
     const n = await import('/assets/js/native.js'); const b = crypto.getRandomValues(new Uint8Array(50000)); const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
     const s = await n.saveFile(new Blob([b]), 'offgrid shell test é.bin'); return { path: s.path, h };

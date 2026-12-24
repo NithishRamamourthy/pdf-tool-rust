@@ -90,7 +90,8 @@ export default {
     await t.fill('Background', 'None (transparent)'); await t.checkbox('Line numbers', true); await t.wait(300);
     t.eq(await t.page.locator('.tool-body .code-card pre span[style*="user-select"]').count(), 5, 'line numbers'); const c = await t.download('Download PNG'); t.ok(c.transparent > 0, 'background should be transparent');
   },
-  'markdown-editor': async t => {
+  // In the app the page's own rules stop the onerror before the clean-up even sees it, and say so in the console.
+  'markdown-editor': expect([/inline event handler/], async t => {
     await t.type(MD); await t.wait(400); const pv = t.page.locator('.tool-body .md-body');
     t.eq(await pv.locator('h1').innerText(), 'Title'); t.eq(await pv.locator('strong').innerText(), 'bold'); t.eq(await pv.locator('a').getAttribute('href'), 'https://example.com');
     t.eq(await pv.locator('input[type=checkbox]').count(), 2); t.eq(await pv.locator('input[type=checkbox]:checked').count(), 1); t.eq(await pv.locator('td').allInnerTexts().then(a => a.join(',')), '1,2');
@@ -99,7 +100,7 @@ export default {
     await t.type('hello world'); await t.page.locator('.tool-body textarea').first().evaluate(e => e.setSelectionRange(0, 5)); await t.click('B');
     t.eq(await t.page.locator('.tool-body textarea').first().inputValue(), '**hello** world', 'bold button'); t.has(await t.text(), '2 words');
     await t.page.reload(); await t.page.waitForSelector('.tool-body textarea'); await t.wait(500); t.eq(await t.page.locator('.tool-body textarea').first().inputValue(), '**hello** world', 'text kept after reload');
-  },
+  }),
   'markdown-preview': async t => {
     await t.page.locator('.tool-body .fz input[type=file]').first().setInputFiles(t.FX('notes.md')); await t.wait(500);
     const pv = t.page.locator('.tool-body .md-body'); t.eq(await pv.locator('h1').innerText(), 'Notes'); t.eq(await pv.locator('h2').innerText(), 'Section two'); t.eq(await pv.locator('li').count(), 2);
@@ -112,7 +113,7 @@ export default {
     t.eq(await pv.locator('.katex-error, .err').count(), 0, 'maths error');
     const tex = await t.download('Save .tex'); t.eq(tex.text, LATEX);
     const ht = await t.download('Save HTML'); t.lacks(ht.text, 'cdn.', 'https://'); t.has(ht.text, '<math', 'display="block"', '<mfrac>', 'Test Title');
-    const p2 = await t.page.context().newPage(); await p2.setContent(ht.text); const w = await p2.locator('math').first().evaluate(e => e.getBoundingClientRect().width); await p2.close(); t.ok(w > 5, 'saved maths does not draw offline');
+    const p2 = await t.newPage(); await p2.setContent(ht.text); const w = await p2.locator('math').first().evaluate(e => e.getBoundingClientRect().width); await p2.close(); t.ok(w > 5, 'saved maths does not draw offline');
   },
   'font-pairing': async t => {
     await t.page.locator('.tool-body button', { hasText: 'Space Grotesk + Inter' }).first().click(); await t.wait(400);
@@ -126,7 +127,7 @@ export default {
   'font-preview': async t => {
     const ids = await t.page.evaluate(async () => (await import('./tools/fonts.js')).BUNDLED.map(b => b[0]));
     for (const id of ids) t.ok(await fontLoaded(t, `'OG ${id}'`), `bundled font ${id} does not load`);
-    await t.upload(t.FX('../../vendor/fonts/caveat-latin-700-normal.woff2')); await t.wait(800);
+    await t.upload(t.FX('../../../ui/vendor/fonts/caveat-latin-700-normal.woff2')); await t.wait(800);
     t.has(await t.text(), 'caveat-latin-700-normal (your file)'); t.ok(await fontLoaded(t, "'Local caveat-latin-700-normal'", 700), 'dropped font not usable');
     await t.set('only', 'Monospace'); await t.wait(300); t.eq(await t.page.locator('.tool-body .fcard').count(), 1, 'only the monospace font');
     await t.set('text', 'Zebra 42'); await t.set('size', 50); await t.wait(300); const el = t.page.locator('.tool-body .fcard > div').nth(1);

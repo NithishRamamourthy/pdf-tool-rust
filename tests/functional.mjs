@@ -15,8 +15,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { createRequire } from 'module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const pdfLib = createRequire(import.meta.url)('./vendor/pdf-lib.min.js');
 const PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const args = process.argv.slice(2);
 const SHOW = args.includes('--show');
@@ -33,9 +35,10 @@ for (const suite of ['og', 'fb', 'app']) { const dir = path.join(here, suite, 'c
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.mjs')).sort()) { const m = (await import(pathToFileURL(path.join(dir, f)).href)).default || {}; for (const [id, fn] of Object.entries(m)) if (!skip[`${suite}/${id}`]) TESTS.push({ id, suite, fn }); } }
 let FX;
 
-let browser, context, page; const pageErrors = [];
-if (CDP) { browser = await chromium.connectOverCDP(CDP); context = browser.contexts()[0]; page = context.pages()[0]; base = new URL('/', page.url()).href; hook(page); }
+let browser, context, page, side; const pageErrors = [];
+if (CDP) { await attach(); base = new URL('/', page.url()).href; }
 else browser = await chromium.launch({ executablePath: process.env.CHROME || '/tmp/chromium', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', '--auto-select-desktop-capture-source=Entire screen', '--enable-usermedia-screen-capturing', '--allow-http-screen-capture'] });
+async function attach() { browser = await chromium.connectOverCDP(CDP); context = browser.contexts()[0]; page = context.pages()[0]; if (!page) throw new Error('The app has no window.'); hook(page); }
 function hook(page) {
   page.on('pageerror', e => pageErrors.push(String(e.message || e)));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_FILE_NOT_FOUND|net::ERR_|Failed to load resource/.test(m.text())) pageErrors.push('console: ' + m.text()); });
@@ -43,7 +46,8 @@ function hook(page) {
 }
 // Each test gets a fresh browser session (in the real app: the same window with its storage cleared).
 async function freshPage() {
-  if (CDP) { await page.evaluate(() => localStorage.clear()).catch(() => { }); return; }
+  // A new connection drops what the last test set up on the page (fake clocks, start-up scripts); its storage goes too.
+  if (CDP) { await browser.close().catch(() => { }); await attach(); await page.evaluate(async () => { localStorage.clear(); sessionStorage.clear(); for (const d of await indexedDB.databases()) indexedDB.deleteDatabase(d.name); }).catch(() => { }); return; }
   if (context) await context.close().catch(() => { });
   context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['clipboard-read', 'clipboard-write', 'camera', 'microphone'] }); page = await context.newPage(); hook(page);
 }
@@ -66,6 +70,8 @@ function helpers(id) {
   const body = () => page.locator('.tool-body').first();
   const t = { base, saved, CDP,
     page, id, FX,
+    // A blank page for looking at saved HTML. The app's window can't open one, so there it is a page in a separate Edge or Chrome.
+    newPage: async () => CDP ? (side ??= await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--no-sandbox'] } : { channel: 'msedge' })).newPage() : context.newPage(),
     wait: ms => page.waitForTimeout(ms),
     fail: msg => { throw new Fail(msg); },
     ok(cond, msg) { if (!cond) throw new Fail(msg || 'check failed'); return cond; },
@@ -150,8 +156,7 @@ function helpers(id) {
           if (det.ext === 'ico') { r.images = bytes[4] | (bytes[5] << 8); }
           if (det.ext === 'svg' || /^(text|application\/(json|xml))/.test(det.mime) || /\.(txt|csv|json|md|html?|svg|xml|ics|vcf|sql|css|js|ts|yml|yaml|tsv|srt|vtt)$/i.test(name)) r.text = new TextDecoder().decode(bytes).slice(0, opts.textLimit || 20000);
           if (det.ext === 'pdf') {
-            const P = await lib.pdflib(); r.encrypted = /\/Encrypt\s/.test(new TextDecoder('latin1').decode(bytes));
-            try { const doc = await P.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }); r.pages = doc.getPageCount(); r.sizes = doc.getPages().map(p => p.getSize()).map(s => [Math.round(s.width), Math.round(s.height)]); r.rotations = doc.getPages().map(p => p.getRotation().angle); r.title = doc.getTitle(); r.author = doc.getAuthor(); try { r.fields = doc.getForm().getFields().length; } catch (e) { r.fields = -1; } } catch (e) { r.pdfError = e.message; }
+            r.encrypted = /\/Encrypt\s/.test(new TextDecoder('latin1').decode(bytes));
             if (opts.pdfText !== false && !r.encrypted) { try { const pj = await lib.pdfjs(); const d2 = await pj.getDocument({ data: bytes.slice() }).promise; const texts = []; for (let i = 1; i <= Math.min(d2.numPages, 12); i++) { const tc = await (await d2.getPage(i)).getTextContent(); texts.push(tc.items.map(x => x.str).join(' ')); } r.pageText = texts; if (r.pages == null) r.pages = d2.numPages; } catch (e) { r.textError = e.message; } }
           }
           if (['zip', 'docx', 'xlsx', 'pptx', 'epub', 'odt', 'jar'].includes(det.ext)) { const ff = await lib.fflate(); const z = ff.unzipSync(bytes); r.entries = Object.keys(z).filter(k => !k.endsWith('/')); r.folders = Object.keys(z).filter(k => k.endsWith('/')); r.entrySizes = Object.fromEntries(Object.entries(z).map(([k, v]) => [k, v.length])); }
@@ -160,6 +165,8 @@ function helpers(id) {
         } catch (e) { r.inspectError = e.message; }
         return r;
       }, [buf.toString('base64'), name, opts]);
+      if (info.ext === 'pdf') { const { PDFDocument } = pdfLib; // read here, not in the page: the app itself has no need of this library
+        try { const doc = await PDFDocument.load(buf, { ignoreEncryption: true, updateMetadata: false }); info.pages = doc.getPageCount(); info.sizes = doc.getPages().map(p => p.getSize()).map(s => [Math.round(s.width), Math.round(s.height)]); info.rotations = doc.getPages().map(p => p.getRotation().angle); info.title = doc.getTitle(); info.author = doc.getAuthor(); try { info.fields = doc.getForm().getFields().length; } catch { info.fields = -1; } } catch (e) { info.pdfError = e.message; } }
       info.file = file;
       return info;
     },
@@ -218,5 +225,5 @@ const bare = ids.filter(id => !covered.has(id) && (!filter || filter.test(id)));
 if (SI === 0 && bare.length) { const al = new Map(await page.evaluate(async () => (await import('./assets/js/registry.js')).TOOLS.map(t => [t.id, t.alias || []]))); const none = bare.filter(id => !al.get(id).some(a => covered.has(a))); if (none.length) console.log('No test for: ' + none.join(', ')); }
 console.log(`\n${pass}/${pass + fail} passed, ${fail} failed.`);
 if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(results, null, 1));
-if (!CDP) await browser.close();
+await side?.close(); if (!CDP) await browser.close();
 process.exit(fail ? 1 : 0);

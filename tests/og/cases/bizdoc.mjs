@@ -44,7 +44,7 @@ const printed = async t => {
   await t.page.evaluate(() => { window.__printed = null; new MutationObserver((ms, o) => { for (const m of ms) for (const n of m.addedNodes) if (n.tagName === 'IFRAME') { o.disconnect(); n.contentWindow.print = () => { window.__printed = n.contentDocument.documentElement.outerHTML; }; } }).observe(document.body, { childList: true }); });
   await t.click('Print or save as PDF', 0); await t.page.waitForFunction(() => window.__printed, null, { timeout: 10000 });
   const html = await t.page.evaluate(() => window.__printed);
-  const p = await t.page.context().newPage(); await p.setContent(html); const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'og-')), 'doc.pdf'); await p.pdf({ path: file, preferCSSPageSize: true }); await p.close();
+  const p = await t.newPage(); await p.setContent(html); const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'og-')), 'doc.pdf'); await p.pdf({ path: file, preferCSSPageSize: true }); await p.close();
   const text = execFileSync('pdftotext', ['-layout', file, '-']).toString();
   const info = JSON.parse(py(`import sys,json
 from pypdf import PdfReader

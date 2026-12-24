@@ -45,6 +45,8 @@ impl Engine {
         Engine { ops, jobs: Mutex::default(), saved: Mutex::default(), picked: Mutex::default(), scratch, config, ffmpeg, host }
     }
     pub fn op_names(&self) -> Vec<&'static str> { let mut v: Vec<_> = self.ops.keys().copied().collect(); v.sort(); v }
+    /// Stop everything that is running (the window is closing).
+    pub fn stop_jobs(&self) { for j in self.jobs.lock().unwrap_or_else(|e| e.into_inner()).values() { j.cancel(); } #[cfg(feature = "media")] og_media::stop_all(); }
     pub fn clean_up(&self) { let _ = std::fs::remove_dir_all(&self.scratch); }
 
     /// One request in, one reply out. Never panics and never fails: problems come back as `{ error }`.

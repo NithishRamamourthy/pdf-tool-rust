@@ -10,6 +10,8 @@
 const INLINE_MAX = 24 * 1024 * 1024, CHUNK = 8 * 1024 * 1024;
 const T = window.__TAURI_INTERNALS__;
 export const inApp = !!T;
+/** An empty page with rules of its own, for frames that run people's code (see src-tauri/src/sandbox.html). */
+export const sandboxURL = () => (T ? T.convertFileSrc('', 'sandbox') : '/__sandbox/');
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 // In the app this goes over Tauri's own channel. The test bridge (crates/testbridge) answers the same frames over HTTP; it is never part of the app.
@@ -34,22 +36,26 @@ const raw = (op, params = {}, inputs = [], parts = [], job) => send(pack({ op, p
 const asBlob = d => d instanceof Blob ? d : new Blob([d]);
 let seq = 0; const newId = () => Date.now().toString(36) + '-' + (++seq) + '-' + Math.random().toString(36).slice(2, 8);
 
-async function prepare(inputs) {
+// Big results also stay on disk until they are saved or used again, so saving one does not send it a second time.
+const kept = new WeakMap(); const gone = new FinalizationRegistry(id => raw('core.spool_drop', { id }).catch(() => { }));
+const stopIf = signal => { if (signal?.aborted) throw Object.assign(new Error('Cancelled.'), { code: 'cancelled' }); };
+async function prepare(inputs, { onProgress, signal } = {}) {
   const heads = [], parts = []; let room = INLINE_MAX;
   for (const it of inputs) {
     if (it == null) continue;
     const src = it instanceof Blob || it instanceof Uint8Array || it instanceof ArrayBuffer || typeof it === 'string' ? { data: it } : it; // or { name, data }
     const data = typeof src.data === 'string' ? enc.encode(src.data) : src.data;
     const name = src.name || data.name || ''; const mime = src.mime || data.type || ''; const size = data.size ?? data.byteLength;
+    const id0 = kept.get(data); if (id0) { kept.delete(data); gone.unregister(data); heads.push({ name, mime, spool: id0 }); continue; }
     if (size <= room) { room -= size; const b = data instanceof Uint8Array ? data : new Uint8Array(data instanceof Blob ? await data.arrayBuffer() : data); heads.push({ name, mime, size: b.length }); parts.push(b); }
-    else { const id = newId(); const blob = asBlob(data); for (let o = 0; o < blob.size; o += CHUNK) { const b = new Uint8Array(await blob.slice(o, o + CHUNK).arrayBuffer()); await raw('core.spool_put', { id, offset: o }, [{ size: b.length }], [b]); } heads.push({ name, mime, spool: id }); }
+    else { const id = newId(); const blob = asBlob(data); for (let o = 0; o < blob.size; o += CHUNK) { if (signal?.aborted) await raw('core.spool_drop', { id }).catch(() => { }); stopIf(signal); onProgress?.(0, `reading the file, ${Math.round(o / blob.size * 100)}%`); const b = new Uint8Array(await blob.slice(o, o + CHUNK).arrayBuffer()); await raw('core.spool_put', { id, offset: o }, [{ size: b.length }], [b]); } heads.push({ name, mime, spool: id }); }
   }
   return { heads, parts };
 }
 async function collect(f) {
   if (!f.spool) return new Blob([f.bytes.slice()], { type: f.mime || '' });
   const parts = []; for (let o = 0; o < f.size; o += CHUNK) { const r = await raw('core.spool_get', { id: f.spool, offset: o, len: Math.min(CHUNK, f.size - o) }); parts.push(new Blob([r.files[0].bytes.slice()])); }
-  await raw('core.spool_drop', { id: f.spool }); return new Blob(parts, { type: f.mime || '' });
+  const blob = new Blob(parts, { type: f.mime || '' }); kept.set(blob, f.spool); gone.register(blob, f.spool, blob); return blob;
 }
 
 /**
@@ -58,7 +64,7 @@ async function collect(f) {
  * opts: { onProgress(fraction, message), signal: AbortSignal }
  */
 export async function call(op, params = {}, inputs = [], { onProgress, signal } = {}) {
-  const { heads, parts } = await prepare(inputs); const job = newId(); let done = false;
+  stopIf(signal); const { heads, parts } = await prepare(inputs, { onProgress, signal }); stopIf(signal); const job = newId(); let done = false;
   const stop = () => raw('core.cancel', { job }).catch(() => { }); signal?.addEventListener('abort', stop);
   if (onProgress) (async () => { while (!done) { await new Promise(r => setTimeout(r, 200)); if (done) break; try { const r = await raw('core.progress', { job }); if (r.meta && !done) onProgress(r.meta.p, r.meta.msg || ''); } catch { } } })();
   try {

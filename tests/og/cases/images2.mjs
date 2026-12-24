@@ -195,12 +195,13 @@ export default {
   'image-palette-from-image': palette,
   'image-qr-code-scanner': async t => { await t.upload('qr.png'); await t.wait(1200); t.has(await t.text(), 'https://example.com/offgrid', 'Web link'); },
 
-  'svg-viewer': async t => {
+  // In the app the page's own rules stop the onload before the clean-up even sees it, and say so in the console.
+  'svg-viewer': Object.assign(async t => {
     await t.upload('icon.svg'); await t.wait(500); t.has(await t.text(), 'Size 200 × 120');
     await t.type('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" onload="window.__x=1"><script>window.__y=1</script><rect width="10" height="10"/></svg>');
     await t.wait(600); const bad = await t.page.evaluate(() => [window.__x, window.__y, document.querySelectorAll('.tool-body svg script, .tool-body svg [onload]').length]);
     t.ok(!bad[0] && !bad[1] && bad[2] === 0, 'script ran or was kept: ' + bad);
-  },
+  }, { allowErrors: [/inline event handler/] }),
   'svg-optimizer': async t => {
     await t.upload('icon.svg'); await t.wait(800); const f = await t.download('Download SVG'); xml(t, f.file);
     t.ok(f.size < t.read(t.FX('icon.svg')).length, 'not smaller'); t.lacks(f.text, 'test fixture', 'Made for Offgrid'); t.has(f.text, '#1e5ac8', 'viewBox');

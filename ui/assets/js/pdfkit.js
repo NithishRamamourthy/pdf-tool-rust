@@ -1,14 +1,9 @@
-// Shared PDF helpers: loading with pdf-lib and pdf.js, page ranges, rendering, qpdf (WebAssembly) and Unicode fonts.
-import { lib, loadScript, makeCanvas, h, fileZone, btn, fmtBytes, baseName } from './ui.js';
+// Shared PDF helpers for the screens: showing pages with pdf.js, page ranges, sizes and choosing files. Changing PDFs happens in Rust.
+import { lib, makeCanvas, h, fmtBytes } from './ui.js';
+import { pdfZone as zone } from './pdfnative.js';
 const BASE = new URL('../../', import.meta.url).href;
 
 export async function readBytes(file) { return new Uint8Array(await file.arrayBuffer()); }
-export const isEncrypted = bytes => { const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 4096))); const all = bytes.length < 3e6 ? new TextDecoder('latin1').decode(bytes) : tail; return /\/Encrypt\s/.test(all); };
-
-// pdf-lib document. Encrypted files are opened as-is (their streams stay encrypted), so callers should unlock first.
-export async function openLib(bytes, opts = {}) { const { PDFDocument } = await lib.pdflib(); return PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, ...opts }); }
-export async function newLib() { const { PDFDocument } = await lib.pdflib(); return PDFDocument.create(); }
-export async function saveLib(doc, opts = {}) { return new Blob([await doc.save({ useObjectStreams: true, ...opts })], { type: 'application/pdf' }); }
 
 // pdf.js document (renders and reads text). Asks for a password if needed via onPassword(reason) => string|null.
 export async function openJs(bytes, { password, onPassword } = {}) { const pdfjs = await lib.pdfjs(); const task = pdfjs.getDocument({ data: bytes.slice(), password, cMapUrl: BASE + 'vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: BASE + 'vendor/pdfjs/standard_fonts/', isEvalSupported: false });
@@ -30,30 +25,8 @@ export const SIZE_OPTS = Object.keys(SIZES).map(k => [k, k]);
 export const mm = v => v * 72 / 25.4;
 export function sizeName(w, hh) { const [a, b] = [Math.min(w, hh), Math.max(w, hh)]; for (const [k, [x, y]] of Object.entries(SIZES)) if (Math.abs(a - x) < 3 && Math.abs(b - y) < 3) return k; return 'Custom'; }
 
-// Run qpdf with input files written to its virtual disk; returns { rc, out, read(name) }.
-let qpdfFactory = null;
-export async function qpdf(args, inputs = {}) { if (!qpdfFactory) { await loadScript('vendor/qpdf/qpdf.js'); qpdfFactory = window.Module; }
-  let out = ''; const keep = [console.log, console.error, console.warn]; const grab = (...a) => { out += a.join(' ') + '\n'; }; // this build prints straight to the console, so catch it here
-  console.log = console.error = console.warn = grab; let m, rc;
-  try { m = await qpdfFactory({ locateFile: p => BASE + 'vendor/qpdf/' + p, print: grab, printErr: grab });
-    for (const [n, b] of Object.entries(inputs)) m.FS.writeFile('/' + n, b); try { rc = m.callMain(args); } catch (e) { rc = e?.status ?? 1; out += String(e?.message || ''); } } finally { [console.log, console.error, console.warn] = keep; }
-  return { rc, out: out.replace(/^qpdf.js: |^this\.program: /gm, '').trim(), read: n => { try { return m.FS.readFile('/' + n); } catch { return null; } } }; }
-
-// Embed a Unicode font (DejaVu) into a pdf-lib document. kind: sans | bold | serif | mono
-const FONT_FILES = { sans: 'DejaVuSans.ttf', bold: 'DejaVuSans-Bold.ttf', serif: 'DejaVuSerif.ttf', serifBold: 'DejaVuSerif-Bold.ttf', mono: 'DejaVuSansMono.ttf', monoBold: 'DejaVuSansMono-Bold.ttf' }; const fontCache = {};
-export async function embedFont(doc, kind = 'sans') { const fk = await lib.fontkit(); doc.registerFontkit(fk); if (!fontCache[kind]) fontCache[kind] = fetch(BASE + 'vendor/pdffonts/' + FONT_FILES[kind]).then(r => r.arrayBuffer()); return doc.embedFont(await fontCache[kind], { subset: true }); }
-
-// Common "choose a PDF" zone that reads bytes and page count; onLoad({file, bytes, pages, encrypted})
-export function pdfZone({ multiple = false, label, sub, onLoad }) {
-  return fileZone({ accept: 'application/pdf,.pdf', multiple, label: label || (multiple ? 'Choose PDF files' : 'Choose a PDF'), sub, onFiles: async fs => { const res = []; for (const f of fs) { const bytes = await readBytes(f); let pages = 0, encrypted = false; try { const d = await openLib(bytes); pages = d.getPageCount(); encrypted = d.isEncrypted; } catch (e) { encrypted = isEncrypted(bytes); } res.push({ file: f, bytes, pages, encrypted, name: baseName(f.name) }); } onLoad(multiple ? res : res[0]); } }); }
+// "Choose a PDF" for screens that also need the bytes in the page (to draw with pdf.js). onLoad({ file, name, bytes, pages, encrypted })
+export function pdfZone({ onLoad, ...o }) { return zone({ ...o, onLoad: async r => { const many = Array.isArray(r); for (const it of many ? r : [r]) it.bytes = await readBytes(it.file); onLoad(r); } }); }
 export const pdfInfoLine = p => h('div', { class: 'note' }, `${p.file.name} · ${p.pages || '?'} page${p.pages === 1 ? '' : 's'} · ${fmtBytes(p.file.size)}${p.encrypted ? ' · password protected' : ''}`);
-export const encNote = () => h('div', { class: 'err' }, 'This PDF is password protected. Unlock it first with the Unlock PDF tool, then try again.');
+export const encNote = () => h('div', { class: 'err' }, 'This PDF is password protected. Unlock it first with the Remove Password tool, then try again.');
 export async function thumb(jsdoc, n, w = 120) { const page = await jsdoc.getPage(n); const v = page.getViewport({ scale: 1 }); return renderPage(jsdoc, n, { scale: w / v.width }); }
-
-/** Remove JavaScript and automatic actions (document, page, annotation and form-field level) from a pdf-lib document. Returns how many were removed. */
-export async function stripScripts(doc) { const { PDFName, PDFDict, PDFRef } = await lib.pdflib(); const C = doc.context, cat = doc.catalog; const N = n => PDFName.of(n); const look = v => v instanceof PDFRef ? C.lookup(v) : v; let n = 0;
-  const isJs = a => a instanceof PDFDict && /JavaScript|Launch|ImportData/.test(String(a.get(N('S'))));
-  const drop = (d, k) => { if (d.has(N(k))) { d.delete(N(k)); n++; } };
-  const names = look(cat.get(N('Names'))); if (names instanceof PDFDict) drop(names, 'JavaScript'); if (isJs(look(cat.get(N('OpenAction'))))) drop(cat, 'OpenAction'); drop(cat, 'AA');
-  for (const [, o] of C.enumerateIndirectObjects()) { if (!(o instanceof PDFDict)) continue; drop(o, 'AA'); if (isJs(look(o.get(N('A'))))) drop(o, 'A'); if (isJs(look(o.get(N('Next'))))) drop(o, 'Next'); }
-  for (const p of doc.getPages()) drop(p.node, 'AA'); return n; }

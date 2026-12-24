@@ -1,6 +1,7 @@
 // HTML/CSS/JS playground in a sandboxed iframe (cfg.mode: web | css | js).
 import { h, field, textarea, btn, check, debounce, download } from '../assets/js/ui.js';
 import { store } from '../assets/js/store.js';
+import { sandboxURL } from '../assets/js/native.js';
 
 const D = {
   web: { html: '<main>\n  <h1>Hello, Offgrid</h1>\n  <button id="b">Click me</button>\n  <p id="out"></p>\n</main>', css: 'body { font-family: system-ui; padding: 2rem; background: #f6f3ea; }\nh1 { color: #b8730f; }\nbutton { padding: .5rem 1rem; border-radius: 8px; border: 0; background: #1b2420; color: white; }', js: "let n = 0;\ndocument.getElementById('b').onclick = () => {\n  n++;\n  document.getElementById('out').textContent = `Clicked ${n} time(s)`;\n  console.log('click', n);\n};" },
@@ -14,8 +15,10 @@ export default function mount(root, ctx) {
   const frame = h('iframe', { class: 'play-frame', sandbox: 'allow-scripts allow-modals', title: 'Preview' });
   const con = h('div', { class: 'console' }); const auto = check('Run as I type', mode !== 'js');
   const build = () => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${ed.css.value}</style>${BRIDGE}</head><body>${mode === 'js' ? '' : ed.html.value}<script>${mode === 'css' ? '' : ed.js.value.replace(/<\/script/gi, '<\\/script')}<\/script></body></html>`;
-  function run() { store.set(key, { html: ed.html.value, css: ed.css.value, js: ed.js.value }); con.replaceChildren(); frame.srcdoc = build(); }
-  const onMsg = e => { if (!root.isConnected) return removeEventListener('message', onMsg); if (e.source !== frame.contentWindow || !e.data?.__og) return; con.append(h('div', { class: { error: 'e', warn: 'w', info: 'i' }[e.data.t] || '' }, (e.data.t === 'log' ? '' : e.data.t + ': ') + e.data.a.join(' '))); con.scrollTop = 1e9; };
+  function run() { store.set(key, { html: ed.html.value, css: ed.css.value, js: ed.js.value }); con.replaceChildren(); frame.src = sandboxURL(); }
+  const onMsg = e => { if (!root.isConnected) return removeEventListener('message', onMsg); if (e.source !== frame.contentWindow) return;
+    if (e.data?.__ogReady) return frame.contentWindow.postMessage({ html: build() }, '*'); // the empty sandbox page has loaded: fill it
+    if (!e.data?.__og) return; con.append(h('div', { class: { error: 'e', warn: 'w', info: 'i' }[e.data.t] || '' }, (e.data.t === 'log' ? '' : e.data.t + ': ') + e.data.a.join(' '))); con.scrollTop = 1e9; };
   addEventListener('message', onMsg);
   const deb = debounce(() => auto.input.checked && run(), 500);
   Object.values(ed).forEach(t => { t.addEventListener('input', deb); t.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); const s = t.selectionStart; t.setRangeText('  ', s, t.selectionEnd, 'end'); } if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') run(); }); });

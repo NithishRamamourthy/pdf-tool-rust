@@ -70,7 +70,6 @@ export function loadCSS(path) {
 }
 /** Libraries we vendor, loaded on demand. Each returns the global. */
 export const lib = {
-  pdflib: () => loadScript('vendor/pdf-lib.min.js').then(() => window.PDFLib),
   fflate: () => loadScript('vendor/fflate.min.js').then(() => window.fflate),
   yaml: () => loadScript('vendor/js-yaml.min.js').then(() => window.jsyaml),
   diff: () => loadScript('vendor/diff.min.js').then(() => window.Diff),
@@ -86,15 +85,11 @@ export const lib = {
   jsqr: () => loadScript('vendor/jsQR.js').then(() => window.jsQR),
   hljs: () => { loadCSS('vendor/hljs-theme.css'); return loadScript('vendor/highlight.min.js').then(() => window.hljs); },
   katex: () => { loadCSS('vendor/katex/katex.min.css'); return loadScript('vendor/katex/katex.min.js').then(() => window.katex); },
-  mammoth: () => loadScript('vendor/mammoth.browser.min.js').then(() => window.mammoth),
   xlsx: () => loadScript('vendor/xlsx.full.min.js').then(() => window.XLSX),
   utif: async () => { if (!window.pako) { const f = await lib.fflate(); window.pako = { inflate: d => f.unzlibSync(d) }; } return loadScript('vendor/UTIF.js').then(() => window.UTIF); },
   exifr: () => loadScript('vendor/exifr.umd.js').then(() => window.exifr),
   jsonpath: () => loadScript('vendor/jsonpath-plus.min.js').then(() => window.JSONPath.JSONPath || window.JSONPath),
   cronstrue: () => loadScript('vendor/cronstrue.min.js').then(() => window.cronstrue),
-  fontkit: () => loadScript('vendor/fontkit.umd.min.js').then(() => window.fontkit),
-  gifenc: () => import(BASE + 'vendor/gifenc.esm.js'),
-  gifuct: () => import(BASE + 'vendor/gifuct.esm.js'),
   svgo: () => import(BASE + 'vendor/svgo.browser.js'),
   pdfjs: async () => {
     const m = await import(BASE + 'vendor/pdfjs/pdf.min.mjs');
@@ -134,8 +129,6 @@ export async function download(data, name, type) {
     return r;
   } catch (e) { console.error(e); toast('Could not save the file: ' + e.message, 'bad'); }
 }
-// TEMPORARY: lets a test bridge built with a single other engine crate (t.sh) save ZIPs. The app always has files.zip, so remove this and the catch in zipBlob once every area is merged.
-async function zipWithoutEngine(list) { const { zipSync } = await lib.fflate(); const o = {}; for (const e of list) { let n = e.name, i = 1; while (o[n]) n = baseName(e.name) + ` (${i++})` + (extOf(e.name) ? '.' + extOf(e.name) : ''); o[n] = new Uint8Array(await new Blob([e.data]).arrayBuffer()); } return new Blob([zipSync(o)], { type: 'application/zip' }); }
 /** Pack results into one ZIP. entries: [{ name (may hold folders), data or blob }]. Names that repeat get (1), (2) and so on. */
 export async function zipBlob(entries, opts) {
   const files = [...entries].map(e => { const data = e.data ?? e.blob; // results from fileTool and the image tools carry .blob
@@ -143,7 +136,7 @@ export async function zipBlob(entries, opts) {
     return { name: e.name, data }; });
   if (!files.length) throw new Error('There is nothing to put in the ZIP.');
   const now = Date.now() - new Date().getTimezoneOffset() * 60000; // ZIP keeps local time
-  try { return await callBlob('files.zip', { now }, files, opts); } catch (e) { if (e.code !== 'unknown_op') throw e; return zipWithoutEngine(files); }
+  return callBlob('files.zip', { now }, files, opts);
 }
 
 export function toast(msg, kind) {

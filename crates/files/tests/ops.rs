@@ -128,7 +128,7 @@ one('liar.zip',b'0'*5000000,3); one('bomb.zip',b'0'*100000,4000000000); one('sho
     let d = dir();
     for (kind, text) in [("P-256", "prime256v1"), ("P-384", "secp384r1"), ("P-521", "secp521r1"), ("ECDH-P-256", "prime256v1"), ("Ed25519", "ED25519"), ("X25519", "X25519"), ("RSA", "Private-Key: (2048 bit")] {
         let m = op("files.keypair", json!({ "kind": kind, "bits": 2048, "use": "RSA-PSS" }), vec![]).meta; std::fs::write(d.join("k"), m["privatePem"].as_str().unwrap()).unwrap(); std::fs::write(d.join("p"), m["publicPem"].as_str().unwrap()).unwrap(); std::fs::write(d.join("j"), m["privateJwk"].to_string()).unwrap();
-        assert!(run("openssl", &["pkey", "-in", "k", "-noout", "-text"], &d).contains(text), "{kind}"); assert_eq!(run("openssl", &["pkey", "-in", "k", "-pubout"], &d), m["publicPem"].as_str().unwrap().trim(), "{kind}");
+        assert!(run("openssl", &["pkey", "-in", "k", "-noout", "-text"], &d).contains(text), "{kind}"); assert_eq!(run("openssl", &["pkey", "-in", "k", "-pubout"], &d).replace('\r', ""), m["publicPem"].as_str().unwrap().trim(), "{kind}");
         if kind == "RSA" { run("openssl", &["rsa", "-in", "k", "-check", "-noout"], &d); std::fs::write(d.join("k1"), m["privatePkcs1"].as_str().unwrap()).unwrap(); std::fs::write(d.join("p1"), m["publicPkcs1"].as_str().unwrap()).unwrap(); run("openssl", &["rsa", "-in", "k1", "-check", "-noout"], &d); assert_eq!(run("openssl", &["rsa", "-RSAPublicKey_in", "-in", "p1", "-pubout"], &d), m["publicPem"].as_str().unwrap().trim()); }
         else if kind.contains("P-") { run("openssl", &["ec", "-in", "k", "-check", "-noout"], &d); }
         // The JWK holds the same private number as the PEM.

@@ -130,9 +130,11 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.66.1 node-poppler-win32@2.0.0 "@ffprobe-installer/win32-x64@5.1.0"
           if ($LASTEXITCODE -ne 0) { throw 'npm failed.' }
-          python -m pip install --quiet pillow==13.0.0 numpy==2.5.3 pypdf==6.17.0 openpyxl==3.1.5
+          python -m pip install --quiet pillow==13.0.0 numpy==2.5.3 pypdf==6.17.0 openpyxl==3.1.5 cryptography python-docx reportlab tzdata
           if ($LASTEXITCODE -ne 0) { throw 'pip failed.' }
+          choco install qpdf -y --no-progress | Select-Object -Last 3
           New-Item -ItemType Directory -Force tools-bin, results | Out-Null
+          $q = Get-Item 'C:\Program Files\qpdf*\bin' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($q) { $q.FullName >> $env:GITHUB_PATH }
           Copy-Item target/release/ffmpeg.exe tools-bin/ffmpeg.exe
           Copy-Item node_modules/@ffprobe-installer/win32-x64/ffprobe.exe tools-bin/
           "$PWD/tools-bin" >> $env:GITHUB_PATH
@@ -207,6 +209,8 @@ jobs:
           TESTS: ${{ inputs.tests }}
           CDP: http://127.0.0.1:9222
           REPORT: results/tools.json
+          PYTHON: python
+          PYTHONUTF8: '1'
         run: |
           # sha256sum and bash, which a few tests use, come with Git.
           $env:Path = "C:\Program Files\Git\usr\bin;$env:Path"

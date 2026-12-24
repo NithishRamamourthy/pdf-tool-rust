@@ -2,7 +2,7 @@
 // Image sizes and pixels are read with Pillow; text counts are worked out again here.
 import { execFileSync } from 'node:child_process';
 
-const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', code, ...args], { maxBuffer: 1 << 26 }).toString().trim();
+const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-X', 'utf8', '-c', code, ...args], { maxBuffer: 1 << 26 }).toString().trim();
 const clip = t => t.page.evaluate(() => navigator.clipboard.readText());
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const byLabel = (t, label, exact) => t.page.locator('.tool-body label.field').filter({ has: t.page.locator('.lbl', { hasText: new RegExp('^' + esc(label) + (exact ? '$' : '')) }) }).first();

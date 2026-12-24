@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-c', code, ...args]).toString().trim();
+const py = (code, ...args) => execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I', '-X', 'utf8', '-c', code, ...args]).toString().trim();
 const hashes = f => JSON.parse(py(`import hashlib,zlib,sys,json
 b=open(sys.argv[1],'rb').read()
 print(json.dumps({'MD5':hashlib.md5(b).hexdigest(),'SHA-1':hashlib.sha1(b).hexdigest(),'SHA-256':hashlib.sha256(b).hexdigest(),'SHA-512':hashlib.sha512(b).hexdigest(),'CRC32':'%08x'%zlib.crc32(b)}))`, f));
@@ -18,7 +19,7 @@ const hexOf = f => fs.readFileSync(f).toString('hex');
 const walk = (dir, pre = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name), pre + e.name + '/') : [[pre + e.name, path.join(dir, e.name)]]);
 const zones = t => t.page.locator('.tool-body .fz input[type=file]');
 const pickFolder = async (t, nth = 1) => { await zones(t).nth(nth).setInputFiles(t.FX('folder')); await t.wait(900); };
-const FOLDER = () => walk(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../fixtures/folder'));
+const FOLDER = () => walk(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/folder'));
 const tmpCopy = (src, name) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'og-')); const p = path.join(d, name); fs.copyFileSync(src, p); return p; };
 const csvRows = f => JSON.parse(py(`import csv,sys,json
 print(json.dumps(list(csv.reader(open(sys.argv[1], newline='')))))`, f));

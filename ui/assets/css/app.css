@@ -51,8 +51,8 @@ h3 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: v
 .bm-dots { fill: var(--muted); opacity: .7; }
 .bm-lit { fill: var(--accent); }
 .brand-name { font-family: var(--serif); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.topnav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
-.topnav a { color: var(--ink2); text-decoration: none; padding: 6px 10px; border-radius: 8px; font-size: 13.5px; white-space: nowrap; }
+.topnav { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+.topnav a { color: var(--ink2); text-decoration: none; padding: 6px clamp(5px, .55vw, 10px); border-radius: 8px; font-size: 13px; white-space: nowrap; }
 .topnav a:hover { background: var(--panel); color: var(--ink); }
 .topnav a.on { background: var(--panel2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2); }
 .top-actions { display: flex; gap: 8px; align-items: center; }

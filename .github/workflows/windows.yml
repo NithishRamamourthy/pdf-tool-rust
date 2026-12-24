@@ -144,7 +144,9 @@ jobs:
         if: inputs.tests == 'full' && inputs.installer_run == ''
         env:
           OFFGRID_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
-        run: cargo test --release --workspace --exclude offgrid --exclude testbridge
+        run: |
+          choco install zip unzip -y --no-progress | Select-Object -Last 3
+          cargo test --release --no-fail-fast --workspace --exclude offgrid --exclude testbridge
 
       - name: Install it
         if: inputs.tests != 'none'

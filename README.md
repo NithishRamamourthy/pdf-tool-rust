@@ -66,3 +66,7 @@ The other libraries and their licences are listed in `licenses` in the install f
 ## Build and test
 
 See [docs/BUILDING.md](docs/BUILDING.md).
+
+## Licence
+
+[MIT](LICENSE). ffmpeg and the libraries keep their own licences, as [above](#software-by-others).

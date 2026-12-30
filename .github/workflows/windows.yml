@@ -255,5 +255,5 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           $sum = (Get-FileHash $env:SETUP -Algorithm SHA256).Hash.ToLower()
-          $notes = "Offgrid $env:VERSION for Windows 10 and 11 (64-bit).`n`nThe installer is not signed, so Windows may warn before it runs.`n`nSHA-256: $sum"
+          $notes = "Offgrid $env:VERSION for Windows 10 and 11 (64-bit).`n`nThe installer is not signed, so Windows may warn before it runs.`n`nIt includes ffmpeg 9.0.2 under the GNU GPL version 3, unchanged. Its source: https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2`n`nSHA-256: $sum"
           gh release create "v$env:VERSION" $env:SETUP --target $env:GITHUB_SHA --title "Offgrid $env:VERSION" --notes $notes

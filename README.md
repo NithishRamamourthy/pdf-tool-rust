@@ -1,10 +1,28 @@
 # Offgrid
 
-One offline desktop app for Windows with 579 tools for PDFs, images, audio, video, files, data, code, text, design and business. It joins two earlier projects, [offgrid-tools](https://github.com/NithishRamamourthy/offgrid-tools) and [foliobench](https://github.com/NithishRamamourthy/foliobench), in a single window built with Rust and [Tauri](https://tauri.app). There is no browser tab, no Node and no local server.
+One offline desktop app for Windows with 579 tools for PDFs, images, audio, video, files, data, code, text, design and business. Your files stay on your PC: there is no upload, no account and no local server. It is built with Rust and [Tauri](https://tauri.app).
+
+## What's in it
+
+| Category | Tools | For example |
+|---|---|---|
+| PDF | 86 | Merge, split, compress, sign, redact, encrypt, convert to and from Word, Excel and PowerPoint |
+| Images | 83 | Photo editor, resize, convert, compress, remove metadata, batch work |
+| Media | 35 | Trim, convert and compress video, extract or join audio, record the screen |
+| Files | 15 | ZIP, checksums, duplicate finder, batch rename, encrypt a file |
+| Data | 35 | CSV and JSON studios, cleaning, charts, converting |
+| Developer | 83 | Regex, diff, JWT, encoders, SQL, YAML and XML formatters, an HTTP client |
+| Text | 62 | Markdown and LaTeX maths editors, counters, case and line tools |
+| Design | 36 | Colours, gradients, CSS generators, SVG, favicons |
+| Security | 16 | Password, key and 2FA code generators, text encryption |
+| Business | 23 | Invoices, receipts, quotes, expense reports, margins |
+| Social and utilities | 105 | Calculators, converters, clocks, post tools |
+
+[docs/TOOLS.md](docs/TOOLS.md) lists every one.
 
 ## Get it
 
-Download `Offgrid_<version>_x64-setup.exe` from this repository's **Releases** page and run it. It installs for your user only, so it needs no administrator rights. The installer isn't signed, so Windows SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
+You need Windows 10 or 11 (64-bit). Download `Offgrid_<version>_x64-setup.exe` from the [latest release](https://github.com/NithishRamamourthy/pdf-tool-rust/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. The installer isn't signed, so Windows SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 
 Results are saved to your Downloads folder. To pick another folder, or to be asked each time, open **Settings** (the sliders button at the top right).
 
@@ -12,9 +30,9 @@ Results are saved to your Downloads folder. To pick another folder, or to be ask
 
 - **Rust** does the file work: reading, changing and writing PDFs, images, archives, encrypted files, Office files, hashes and keys.
 - **ffmpeg**, a separate program that comes with the app, does the audio and video work. Rust starts it and checks what it is asked to do.
-- **The screens** are the ones from the two projects (HTML, CSS and JavaScript), shown by WebView2, which is part of Windows. On-screen previews, drawing tools, calculators and text and code tools run there. pdf.js draws PDF pages on the screen and SheetJS reads Excel files.
+- **The screens** are HTML, CSS and JavaScript, shown by WebView2, which is part of Windows. On-screen previews, drawing tools, calculators and text and code tools run there. pdf.js draws PDF pages on the screen and SheetJS reads Excel files.
 
-[docs/TOOLS.md](docs/TOOLS.md) lists every tool and where its work happens. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together.
+[docs/TOOLS.md](docs/TOOLS.md) says where each tool's work happens. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together.
 
 ## What needs a network
 
@@ -39,9 +57,11 @@ These need a speech or text-recognition model, so they are not in this version. 
 - **RAR** archives can't be opened.
 - **LaTeX Editor** typesets maths and simple markup. It is not a full TeX engine.
 
-## Sharing the app
+## Software by others
 
-Using it yourself has no conditions. The ffmpeg program inside the installer is under the GNU GPL version 3, so if you give the installer to anyone else you must also offer them ffmpeg's source code and licence text. [docs/ffmpeg.md](docs/ffmpeg.md) explains this in plain words, with the option of a build that has easier terms. The other libraries and their licences are listed in `licenses` in the install folder.
+The installer includes [ffmpeg](https://ffmpeg.org) 9.0.2, unchanged, as a separate program under the GNU GPL version 3. It is the [essentials build by Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2). If you pass the installer on, the GPL asks you to offer ffmpeg's source code and licence text too: [docs/ffmpeg.md](docs/ffmpeg.md) explains this in plain words.
+
+The other libraries and their licences are listed in `licenses` in the install folder.
 
 ## Build and test
 

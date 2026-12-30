@@ -22,7 +22,7 @@ One offline desktop app for Windows with 579 tools for PDFs, images, audio, vide
 
 ## Get it
 
-You need Windows 10 or 11 (64-bit). Download `Offgrid_<version>_x64-setup.exe` from the [latest release](https://github.com/NithishRamamourthy/pdf-tool-rust/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. The installer isn't signed, so Windows SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
+You need Windows 10 or 11 (64-bit). Download `Offgrid_<version>_x64-setup.exe` from the [latest release](https://github.com/hawk0x/pdf-tool-rust/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. The installer isn't signed, so Windows SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 
 Results are saved to your Downloads folder. To pick another folder, or to be asked each time, open **Settings** (the sliders button at the top right).
 

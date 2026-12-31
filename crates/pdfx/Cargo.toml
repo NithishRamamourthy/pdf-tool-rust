@@ -16,4 +16,4 @@ subsetter = "0.2"
 rustybuzz = "0.20"
 unicode-bidi = "0.3"
 kamadak-exif = "0.6"
-zip = { version = "8", default-features = false }
+zip = { version = "9", default-features = false }
